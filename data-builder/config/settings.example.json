@@ -9,5 +9,6 @@
   "tmdb_token": "YOUR_TMDB_API_READ_ACCESS_TOKEN",
   "tmdb_delay_seconds": 0.1,
   "youtube_api_key": "YOUR_YOUTUBE_DATA_API_v3_KEY",
-  "youtube_delay_seconds": 0.5
+  "youtube_delay_seconds": 0.5,
+  "justwatch_delay_seconds": 0.3
 }
