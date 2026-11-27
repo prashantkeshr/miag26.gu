@@ -202,6 +202,7 @@ def transform_movie(m: dict, people: dict) -> dict:
         'directors':       directors or None,
         'writers':         writers or None,
         'cast':            cast or None,
+        'trailers':        m.get('trailers') or None,
         'externalIds':     ext_ids or None,
         'sources':         sources or None,
         'lastUpdated':     (m.get('data_quality') or {}).get('last_updated'),

@@ -88,9 +88,7 @@ export function MoviePage() {
   useDocumentMeta({
     title: content ? `${content.title} (${content.year})` : 'Loading…',
     description: content?.overview ?? undefined,
-    image: content?.posterPath
-      ? `https://image.tmdb.org/t/p/w500${content.posterPath}`
-      : undefined,
+    image: content?.posterPath ?? undefined,
     type: 'video.movie',
     jsonLd: content
       ? {
@@ -100,9 +98,7 @@ export function MoviePage() {
           description: content.overview,
           datePublished: String(content.year),
           url: `https://movi.dhurta.org/movie/${content.id}`,
-          image: content.posterPath
-            ? `https://image.tmdb.org/t/p/w500${content.posterPath}`
-            : undefined,
+          image: content.posterPath ?? undefined,
           ...(primaryRating && {
             aggregateRating: {
               '@type': 'AggregateRating',
