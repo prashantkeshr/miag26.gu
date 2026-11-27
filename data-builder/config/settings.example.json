@@ -1,0 +1,11 @@
+{
+  "imdb_dir": "path/to/imdb/tsv/files",
+  "cache_dir": "cache",
+  "output_dir": "output",
+  "title_types": ["movie"],
+  "wikidata_batch_size": 50,
+  "wikidata_delay_seconds": 0.5,
+  "max_movies": null,
+  "tmdb_token": "YOUR_TMDB_API_READ_ACCESS_TOKEN",
+  "tmdb_delay_seconds": 0.1
+}

@@ -29,12 +29,11 @@ const HERO_ITEMS = [
   },
 ]
 
-const STATS = [
-  { icon: <Database size={18} />, value: '15+', label: 'Content Records' },
-  { icon: <Globe size={18} />, value: '6', label: 'Markets' },
-  { icon: <Zap size={18} />, value: '8', label: 'Providers' },
-  { icon: <TrendingUp size={18} />, value: '42+', label: 'Availability Links' },
-]
+function formatCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M+`
+  if (n >= 1_000) return `${Math.floor(n / 1_000)}K+`
+  return `${n}+`
+}
 
 export function HomePage() {
   const [heroIdx, setHeroIdx] = useState(0)
@@ -151,7 +150,12 @@ export function HomePage() {
       <section className="border-y border-[var(--border-light)] bg-[var(--bg-surface)]">
         <div className="container py-6">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-8">
-            {STATS.map((s, i) => (
+            {[
+              { icon: <Database size={18} />, value: manifest ? formatCount(manifest.contentCount) : '758K+', label: 'Content Records' },
+              { icon: <Globe size={18} />, value: String(manifest?.marketCount ?? 6), label: 'Markets' },
+              { icon: <Zap size={18} />, value: String(manifest?.providerCount ?? 8), label: 'Providers' },
+              { icon: <TrendingUp size={18} />, value: manifest ? formatCount(manifest.tmdbEnriched ?? 0) : '218K+', label: 'TMDB Enriched' },
+            ].map((s, i) => (
               <div key={i} className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-[var(--radius)] bg-[var(--accent-glow)]
                   border border-[var(--accent)]/20 flex items-center justify-center
@@ -242,7 +246,7 @@ export function HomePage() {
             </p>
             <div className="bg-[var(--bg-base)] rounded-[var(--radius-lg)] p-4 font-mono text-xs
               text-[var(--accent)] border border-[var(--border)] overflow-x-auto">
-              GET /data/v1/content/content_001.json
+              GET /data/content/00000.json
             </div>
           </div>
         </section>

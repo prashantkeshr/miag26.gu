@@ -1,0 +1,15 @@
+{
+  "imdb_id": "P345",
+  "country": "P495",
+  "original_language": "P364",
+  "director": "P57",
+  "writer": "P58",
+  "cast": "P161",
+  "genre": "P136",
+  "series": "P179",
+  "production_company": "P272",
+  "official_website": "P856",
+  "instance_of": "P31",
+  "tmdb_id": "P4947",
+  "based_on": "P144"
+}

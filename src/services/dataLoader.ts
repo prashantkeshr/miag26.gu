@@ -27,11 +27,16 @@ export async function loadManifest(): Promise<DataManifest> {
 }
 
 export async function loadSearchIndex(): Promise<SearchIndexEntry[]> {
-  return fetchJSON<SearchIndexEntry[]>(`${BASE}/v1/search/index.json`)
+  return fetchJSON<SearchIndexEntry[]>(`${BASE}/search/index.json`)
 }
 
 export async function loadContent(id: string): Promise<Content> {
-  return fetchJSON<Content>(`${BASE}/v1/content/${id}.json`)
+  const num = id.includes('-') ? id.split('-')[1] : id
+  const shardKey = num.slice(0, 5)
+  const shard = await fetchJSON<Content[]>(`${BASE}/content/${shardKey}.json`)
+  const item = shard.find((c) => c.id === id)
+  if (!item) throw new Error(`Content ${id} not found in shard ${shardKey}`)
+  return item
 }
 
 export async function loadProviders(): Promise<Provider[]> {

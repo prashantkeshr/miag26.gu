@@ -259,13 +259,16 @@ export interface DataManifest {
   providerCount: number
   marketCount: number
   availabilityCount: number
+  tmdbEnriched?: number
+  withPoster?: number
+  withOverview?: number
   datasets: Record<string, DatasetInfo>
   searchIndexes: Record<string, SearchIndexInfo>
   marketPacks: Record<string, MarketPackInfo>
   supportedMarkets: string[]
   supportedLanguages: string[]
   lastContentUpdate: string
-  lastAvailabilityUpdate: string
+  lastAvailabilityUpdate: string | null
 }
 
 export interface DatasetInfo {
