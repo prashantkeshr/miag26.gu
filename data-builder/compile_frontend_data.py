@@ -27,9 +27,10 @@ log = logging.getLogger(__name__)
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 
-BUILDER_ROOT = Path(__file__).parent
-MOVI_DATA    = BUILDER_ROOT.parent / 'public' / 'data'
-OUTPUT_DIR   = BUILDER_ROOT / 'output'
+BUILDER_ROOT    = Path(__file__).parent
+MOVI_DATA       = BUILDER_ROOT.parent / 'public' / 'data'
+_ORIG_BUILDER   = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder')
+OUTPUT_DIR      = _ORIG_BUILDER / 'output'
 
 # ─── Lookup tables ────────────────────────────────────────────────────────────
 
@@ -98,7 +99,7 @@ def _write(path: Path, data) -> None:
 
 def build_people_lookup() -> dict:
     """nconst → name from people shards."""
-    people_dir = OUTPUT_DIR / 'people'
+    people_dir = _ORIG_BUILDER / 'output' / 'people'
     shards = sorted(people_dir.glob('*.json'))
     if not shards:
         log.warning('No people shards found, cast/crew names will be missing')

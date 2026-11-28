@@ -66,66 +66,28 @@ AVAILABILITY_TYPE_MAP = {
     'buy': 'buy',
 }
 
-GQL_QUERY = """
-query GetStreamingOffers($nodeId: ID!, $country: Country!) {
-  node(id: $nodeId) {
-    ... on Movie {
-      id
-      watchNowOffer(country: $country, platform: WEB) {
-        monetizationType
-        presentationType
-        retailPrice(language: "en")
-        currency
-        package {
-          id
-          shortName
-          clearName
-          technicalName
-          icon(profile: S100)
-        }
-        standardWebURL
-      }
-      offerCount(country: $country, offerTypes: [FLATRATE, FREE, ADS, RENT, BUY])
-      offers(country: $country, platform: WEB) {
-        monetizationType
-        presentationType
-        retailPrice(language: "en")
-        currency
-        package {
-          id
-          shortName
-          clearName
-          technicalName
-        }
-        standardWebURL
-      }
-    }
-  }
-}
-"""
 
 SEARCH_QUERY = """
-query SearchMovieByTmdb($externalId: String!, $country: Country!, $language: Language!) {
+query SearchMovieByTitle($country: Country!, $language: Language!, $title: String!) {
   popularTitles(
     country: $country
-    filters: { externalId: $externalId, externalIdType: TMDB, objectTypes: [MOVIE] }
+    filter: { searchQuery: $title, objectTypes: [MOVIE] }
+    first: 5
   ) {
     edges {
       node {
         id
         ... on Movie {
           objectType
+          content(country: $country, language: $language) {
+            title
+            originalReleaseYear
+            externalIds { tmdbId }
+          }
           offers(country: $country, platform: WEB) {
             monetizationType
             presentationType
-            retailPrice(language: $language)
-            currency
-            package {
-              id
-              shortName
-              clearName
-              technicalName
-            }
+            package { shortName clearName technicalName }
             standardWebURL
           }
         }
@@ -174,27 +136,38 @@ def _gql(query: str, variables: dict, retries: int = 5) -> dict | None:
     return None
 
 
-def fetch_offers_by_tmdb(tmdb_id: str, market_cfg: dict) -> list[dict]:
-    """Return list of streaming offers from JustWatch for a TMDB movie."""
+def fetch_offers_by_tmdb(tmdb_id: str, title: str, year: int, market_cfg: dict) -> list[dict]:
+    """
+    Search JustWatch by title, find the node whose TMDB ID matches, return its offers.
+    Uses title search + TMDB ID verification to avoid wrong-movie matches.
+    """
     country = market_cfg['country']
     locale = market_cfg['locale']
-    lang = locale.split('_')[0].upper()
+    lang = locale.split('_')[0].lower()
 
     variables = {
-        'externalId': str(tmdb_id),
         'country': country,
         'language': lang,
+        'title': f'{title} {year}',
     }
     resp = _gql(SEARCH_QUERY, variables)
     if not resp:
         return []
 
     edges = (resp.get('data') or {}).get('popularTitles', {}).get('edges', [])
-    if not edges:
-        return []
+    for edge in edges:
+        node = edge.get('node') or {}
+        content = node.get('content') or {}
+        ext_ids = content.get('externalIds') or {}
+        node_tmdb = str(ext_ids.get('tmdbId') or '')
+        # Verify TMDB ID matches — also accept year match as fallback
+        if node_tmdb == str(tmdb_id):
+            return node.get('offers') or []
+        rel_year = content.get('originalReleaseYear')
+        if rel_year and abs(rel_year - year) <= 1 and content.get('title', '').lower() == title.lower():
+            return node.get('offers') or []
 
-    offers = edges[0].get('node', {}).get('offers', []) or []
-    return offers
+    return []
 
 
 def offers_to_entries(offers: list, movie_id: str, market: str) -> list[dict]:
@@ -239,10 +212,19 @@ def offers_to_entries(offers: list, movie_id: str, market: str) -> list[dict]:
     return entries
 
 
+BUILDER_DATA_ROOT = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder')
+
+
 def load_settings():
     cfg_path = Path(__file__).parent / 'config' / 'settings.json'
     with open(cfg_path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        cfg = json.load(f)
+    # Resolve relative paths against the original movie-data-builder directory
+    for key in ('output_dir', 'cache_dir'):
+        p = Path(cfg.get(key, key))
+        if not p.is_absolute():
+            cfg[key] = str(BUILDER_DATA_ROOT / p)
+    return cfg
 
 
 def main():
@@ -273,11 +255,16 @@ def main():
     logger.info(f'  {len(movies):,} movies loaded')
 
     # Only movies with TMDB IDs (we use TMDB ID to look up on JustWatch)
+    # Sort by IMDb vote count descending — popular films have more coverage on JustWatch
     candidates = [
         m for m in movies
         if m.get('external_ids', {}).get('tmdb')
     ]
-    logger.info(f'  {len(candidates):,} have TMDB ID → eligible for JustWatch lookup')
+    candidates.sort(
+        key=lambda m: (m.get('rating') or {}).get('imdb', {}).get('votes') or 0,
+        reverse=True,
+    )
+    logger.info(f'  {len(candidates):,} have TMDB ID → eligible for JustWatch lookup (sorted by popularity)')
 
     if args.limit:
         candidates = candidates[:args.limit]
@@ -298,6 +285,8 @@ def main():
         for i, movie in enumerate(candidates):
             tmdb_id = movie['external_ids']['tmdb']
             movie_id = movie['id']
+            title = movie['title']['primary']
+            year = (movie.get('release') or {}).get('year') or 0
             cache_file = cache_dir / f'{tmdb_id}_{market}.json'
 
             if cache_file.exists():
@@ -305,7 +294,7 @@ def main():
                     offers = json.load(f)
                 total_cached += 1
             else:
-                offers = fetch_offers_by_tmdb(tmdb_id, market_cfg)
+                offers = fetch_offers_by_tmdb(tmdb_id, title, year, market_cfg)
                 with open(cache_file, 'w', encoding='utf-8') as f:
                     json.dump(offers, f, separators=(',', ':'))
                 total_fetched += 1

@@ -36,10 +36,18 @@ YOUTUBE_API = 'https://www.googleapis.com/youtube/v3/search'
 _BACKOFF = [5, 10, 20, 40, 80]
 
 
+BUILDER_DATA_ROOT = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder')
+
+
 def load_settings():
     cfg_path = Path(__file__).parent / 'config' / 'settings.json'
     with open(cfg_path, 'r', encoding='utf-8') as f:
-        return json.load(f)
+        cfg = json.load(f)
+    for key in ('output_dir', 'cache_dir'):
+        p = Path(cfg.get(key, key))
+        if not p.is_absolute():
+            cfg[key] = str(BUILDER_DATA_ROOT / p)
+    return cfg
 
 
 def search_trailer(title: str, year: int, api_key: str) -> dict | None:
