@@ -229,7 +229,11 @@ def to_search_entry(c: dict) -> dict:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--limit', type=int, default=None)
+    parser.add_argument('--limit', type=int, default=None,
+                        help='Hard cap on input rows (preserves input order)')
+    parser.add_argument('--top', type=int, default=None,
+                        help='Keep top-N by IMDb votes (sorted). '
+                             'Use --top 50000 for a ~40MB slim deploy build.')
     args = parser.parse_args()
 
     log.info('=' * 60)
@@ -249,6 +253,14 @@ def main():
     if args.limit:
         raw_movies = raw_movies[:args.limit]
         log.info(f'  Limiting to {len(raw_movies):,}')
+
+    if args.top:
+        raw_movies.sort(
+            key=lambda m: (m.get('rating') or {}).get('imdb', {}).get('votes') or 0,
+            reverse=True,
+        )
+        raw_movies = raw_movies[:args.top]
+        log.info(f'  Top {len(raw_movies):,} by IMDb votes (slim deploy build)')
 
     # Transform all movies
     log.info('Transforming movies…')
