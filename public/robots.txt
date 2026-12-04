@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://movi.dhurta.org/sitemap.xml
+Sitemap: https://movi.guru/sitemap.xml

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """
+DEPRECATED (2026-12-04): JustWatch now answers 403 to this unofficial API. Use build_phase4_tmdb.py,
+which gets the same JustWatch data through TMDB's official watch/providers endpoint.
+
 Phase 4: JustWatch streaming availability enrichment
 Fetches streaming availability for movies across 6 markets using the
 JustWatch unofficial GraphQL API (no API key required).
@@ -8,7 +11,6 @@ Markets   : IN, US, GB, JP, KR, AU
 Reads     : output/movies/00.json (requires TMDB IDs from Phase 2)
 Writes    : cache/justwatch/{tmdb_id}_{locale}.json  (cache-first)
             output/availability/{market}.json         (per-market file)
-            movi/public/data/availability/{market}.json (frontend copy)
 
 Usage:
   python build_phase4.py                   # all markets, all TMDB movies
@@ -136,7 +138,7 @@ def _gql(query: str, variables: dict, retries: int = 5) -> dict | None:
     return None
 
 
-def fetch_offers_by_tmdb(tmdb_id: str, title: str, year: int, market_cfg: dict) -> list[dict]:
+def fetch_offers_by_tmdb(tmdb_id: str, title: str, year: int, market_cfg: dict) -> list[dict] | None:
     """
     Search JustWatch by title, find the node whose TMDB ID matches, return its offers.
     Uses title search + TMDB ID verification to avoid wrong-movie matches.
@@ -151,8 +153,8 @@ def fetch_offers_by_tmdb(tmdb_id: str, title: str, year: int, market_cfg: dict) 
         'title': f'{title} {year}',
     }
     resp = _gql(SEARCH_QUERY, variables)
-    if not resp:
-        return []
+    if not resp or 'data' not in resp:
+        return None  # request failed: don't cache, retry on next run
 
     edges = (resp.get('data') or {}).get('popularTitles', {}).get('edges', [])
     for edge in edges:
@@ -227,11 +229,43 @@ def load_settings():
     return cfg
 
 
+def run_market(market: str, candidates: list[tuple], cache_dir: Path, output_dir: Path, delay: float) -> None:
+    market_cfg = MARKET_CONFIG[market]
+    all_entries: list[dict] = []
+    cached = fetched = failed = with_offers = 0
+    for i, (tmdb_id, movie_id, title, year) in enumerate(candidates):
+        cache_file = cache_dir / f'{tmdb_id}_{market}.json'
+        if cache_file.exists():
+            offers = json.loads(cache_file.read_text(encoding='utf-8'))
+            cached += 1
+        else:
+            offers = fetch_offers_by_tmdb(tmdb_id, title, year, market_cfg)
+            time.sleep(delay)
+            if offers is None:
+                failed += 1
+                offers = []
+            else:
+                cache_file.write_text(json.dumps(offers, separators=(',', ':')), encoding='utf-8')
+                fetched += 1
+        if offers:
+            all_entries.extend(offers_to_entries(offers, movie_id, market))
+            with_offers += 1
+        if (i + 1) % 1000 == 0:
+            logger.info(f'  [{market}] {i+1:,}/{len(candidates):,}  cached:{cached:,} fetched:{fetched:,} '
+                        f'failed:{failed:,} with_offers:{with_offers:,}')
+
+    out = output_dir / 'availability'
+    out.mkdir(parents=True, exist_ok=True)
+    (out / f'{market}.json').write_text(json.dumps(all_entries, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    logger.info(f'  [{market}] DONE: {with_offers:,} films with offers, {len(all_entries):,} entries, '
+                f'{failed:,} failed (rerun to retry)')
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--limit', type=int, default=None)
+    parser.add_argument('--limit', type=int, default=50000, help='Top-N films by IMDb votes (default 50000)')
     parser.add_argument('--market', type=str, default=None,
-                        help='Single market code (US, GB, IN, JP, KR, AU)')
+                        help='Comma-separated market codes (default: all of US, GB, IN, JP, KR, AU)')
     args = parser.parse_args()
 
     logger.info(SEP)
@@ -244,100 +278,31 @@ def main():
     cache_dir = Path(cfg.get('cache_dir', 'cache')) / 'justwatch'
     cache_dir.mkdir(parents=True, exist_ok=True)
 
-    # Frontend data output dir (sibling public/data/availability/)
-    frontend_avail_dir = Path(__file__).parent.parent / 'public' / 'data' / 'availability'
-    frontend_avail_dir.mkdir(parents=True, exist_ok=True)
+    # Candidates come from the compiled site shards (top 50K, ~small) rather than the 770MB builder shard
+    content_dir = Path(__file__).parent.parent / 'public' / 'data' / 'content'
+    logger.info(f'Reading film list from {content_dir} …')
+    films = []
+    for shard in content_dir.glob('*.json'):
+        for c in json.loads(shard.read_text(encoding='utf-8')):
+            tmdb = next((e['id'] for e in (c.get('externalIds') or []) if e.get('source') == 'tmdb'), None)
+            if tmdb:
+                films.append((c.get('popularity') or 0, str(tmdb), c['id'], c['title'], c.get('year') or 0))
+    films.sort(reverse=True)
+    candidates = [f[1:] for f in films[:args.limit]]
+    logger.info(f'  {len(candidates):,} films (top by IMDb votes)')
 
-    shard_path = output_dir / 'movies' / '00.json'
-    logger.info(f'Loading {shard_path} …')
-    with open(shard_path, 'r', encoding='utf-8') as f:
-        movies = json.load(f)
-    logger.info(f'  {len(movies):,} movies loaded')
+    markets = [x.strip().upper() for x in args.market.split(',')] if args.market else list(MARKET_CONFIG)
+    logger.info(f'  Markets (in parallel): {markets}')
 
-    # Only movies with TMDB IDs (we use TMDB ID to look up on JustWatch)
-    # Sort by IMDb vote count descending — popular films have more coverage on JustWatch
-    candidates = [
-        m for m in movies
-        if m.get('external_ids', {}).get('tmdb')
-    ]
-    candidates.sort(
-        key=lambda m: (m.get('rating') or {}).get('imdb', {}).get('votes') or 0,
-        reverse=True,
-    )
-    logger.info(f'  {len(candidates):,} have TMDB ID → eligible for JustWatch lookup (sorted by popularity)')
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(markets)) as pool:
+        for fut in [pool.submit(run_market, mk, candidates, cache_dir, output_dir, delay) for mk in markets]:
+            fut.result()
 
-    if args.limit:
-        candidates = candidates[:args.limit]
-        logger.info(f'  Limited to {len(candidates):,}')
-
-    markets = [args.market] if args.market else list(MARKET_CONFIG.keys())
-    logger.info(f'  Markets: {markets}')
-
-    for market in markets:
-        market_cfg = MARKET_CONFIG[market]
-        logger.info(f'\n── Market: {market} ({market_cfg["locale"]}) ──')
-
-        all_entries: list[dict] = []
-        total_cached = 0
-        total_fetched = 0
-        total_with_offers = 0
-
-        for i, movie in enumerate(candidates):
-            tmdb_id = movie['external_ids']['tmdb']
-            movie_id = movie['id']
-            title = movie['title']['primary']
-            year = (movie.get('release') or {}).get('year') or 0
-            cache_file = cache_dir / f'{tmdb_id}_{market}.json'
-
-            if cache_file.exists():
-                with open(cache_file, 'r', encoding='utf-8') as f:
-                    offers = json.load(f)
-                total_cached += 1
-            else:
-                offers = fetch_offers_by_tmdb(tmdb_id, title, year, market_cfg)
-                with open(cache_file, 'w', encoding='utf-8') as f:
-                    json.dump(offers, f, separators=(',', ':'))
-                total_fetched += 1
-                time.sleep(delay)
-
-            if offers:
-                entries = offers_to_entries(offers, movie_id, market)
-                all_entries.extend(entries)
-                total_with_offers += 1
-
-            if (i + 1) % 1000 == 0:
-                logger.info(
-                    f'  {i+1:,}/{len(candidates):,} — '
-                    f'cached:{total_cached:,} fetched:{total_fetched:,} '
-                    f'with_offers:{total_with_offers:,}'
-                )
-
-        logger.info(
-            f'  Done: {total_with_offers:,} movies with offers, '
-            f'{len(all_entries):,} total entries'
-        )
-
-        # Write availability output
-        avail_output = output_dir / 'availability'
-        avail_output.mkdir(parents=True, exist_ok=True)
-
-        out_path = avail_output / f'{market}.json'
-        with open(out_path, 'w', encoding='utf-8') as f:
-            json.dump(all_entries, f, ensure_ascii=False, separators=(',', ':'))
-        logger.info(f'  Written: {out_path}')
-
-        # Copy to frontend public/data/availability/
-        frontend_path = frontend_avail_dir / f'{market}.json'
-        with open(frontend_path, 'w', encoding='utf-8') as f:
-            json.dump(all_entries, f, ensure_ascii=False, separators=(',', ':'))
-        logger.info(f'  Frontend: {frontend_path}')
-
-    logger.info(f'\n{SEP}')
-    logger.info('PHASE 4 COMPLETE')
-    logger.info(f'  Markets processed: {markets}')
     logger.info(SEP)
-    logger.info('')
-    logger.info('Next: re-run compile_frontend_data.py to update manifest availabilityCount.')
+    logger.info('PHASE 4 COMPLETE')
+    logger.info(SEP)
+    logger.info('Next: re-run compile_frontend_data.py --top 50000 (it embeds availability into content shards).')
 
 
 if __name__ == '__main__':

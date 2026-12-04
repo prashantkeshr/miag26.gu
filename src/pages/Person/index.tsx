@@ -1,78 +1,192 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
-import type { Person } from '@/types'
+import type { PersonRecord, PersonRole, SearchIndexEntry } from '@/types'
 import { loadPerson } from '@/services/dataLoader'
+import { byIds, formatVotes } from '@/services/catalog'
+import { Rail } from '@/components/content/Rail'
+import { PosterCard } from '@/components/content/PosterCard'
+import { Avatar } from '@/components/ui/Avatar'
+import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
-const ROLE: Record<string, string> = {
-  director: 'Director', writer: 'Writer', actor: 'Actor', producer: 'Producer', composer: 'Composer',
-  cinematographer: 'Cinematographer', editor: 'Editor', other: 'Crew',
+type Role = PersonRole['role']
+
+const TAB: Partial<Record<Role, string>> = {
+  actor: 'Acting', director: 'Directing', writer: 'Writing', composer: 'Music', cinematographer: 'Cinematography',
 }
+const PROFESSION: Record<string, string> = {
+  actor: 'Actor', actress: 'Actress', director: 'Director', writer: 'Writer', producer: 'Producer',
+  composer: 'Composer', cinematographer: 'Cinematographer', editor: 'Editor',
+}
+
+interface Credit { film: SearchIndexEntry; role: Role; character?: string }
 
 export function PersonPage() {
   const { id } = useParams<{ id: string }>()
-  const [person, setPerson] = useState<Person | null>(null)
+  const [person, setPerson] = useState<PersonRecord | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
-
-  useDocumentMeta({ title: person?.name ?? 'Person', description: person?.biography?.slice(0, 160) })
+  const [tab, setTab] = useState<Role | null>(null)
 
   useEffect(() => {
     if (!id) return
+    let alive = true
     setState('loading')
-    loadPerson(id).then((p) => { setPerson(p); setState('ready') }).catch(() => setState('missing'))
+    setTab(null)
+    loadPerson(id)
+      .then((p) => { if (alive) { setPerson(p); setState('ready') } })
+      .catch(() => { if (alive) setState('missing') })
+    return () => { alive = false }
   }, [id])
 
+  const credits = useMemo<Credit[]>(() => {
+    if (!person) return []
+    const films = new Map(byIds(person.credits.map((c) => c[0])).map((f) => [f.id, f]))
+    return person.credits
+      .map(([cid, role, character]) => ({ film: films.get(cid)!, role, character }))
+      .filter((c) => c.film)
+  }, [person])
+
+  const roles = useMemo(() => {
+    const counts = new Map<Role, number>()
+    for (const c of credits) counts.set(c.role, (counts.get(c.role) ?? 0) + 1)
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])
+  }, [credits])
+
+  const knownFor = useMemo(() => {
+    const seen = new Set<string>()
+    return [...credits].sort((a, b) => (b.film.popularity ?? 0) - (a.film.popularity ?? 0))
+      .filter((c) => !seen.has(c.film.id) && seen.add(c.film.id))
+      .slice(0, 16).map((c) => c.film)
+  }, [credits])
+
+  const activeTab = tab ?? roles[0]?.[0] ?? null
+  const rows = useMemo(
+    () => credits.filter((c) => c.role === activeTab).sort((a, b) => (b.film.year ?? 0) - (a.film.year ?? 0)),
+    [credits, activeTab],
+  )
+
+  const films = new Set(credits.map((c) => c.film.id)).size
+  const rated = knownFor.filter((f) => f.rating)
+  const avg = rated.length ? rated.reduce((s, f) => s + (f.rating ?? 0), 0) / rated.length : 0
+  const top = knownFor[0]
+  const imdbUrl = person?.id.startsWith('nm') ? `https://www.imdb.com/name/${person.id}/` : undefined
+  const tmdbUrl = person?.id.startsWith('t') ? `https://www.themoviedb.org/person/${person.id.slice(1)}` : undefined
+  // Lead with what they do most in this catalogue, then IMDb's other listed professions
+  const professions = [...new Set([
+    ...roles.map(([r]) => (r === 'actor' ? 'Actor' : PROFESSION[r])),
+    ...(person?.professions ?? []).map((p) => PROFESSION[p]),
+  ].filter(Boolean))].slice(0, 3)
+  const lifespan = person?.born ? `${person.born}${person.died ? `–${person.died}` : ''}` : null
+
+  useDocumentMeta({
+    title: person?.name ?? 'Person',
+    description: person && top ? `${person.name}: ${films} films on MOVI.GURU, including ${top.title} (${top.year}).` : undefined,
+  })
+
   if (state === 'loading') {
-    return <main className="pt-32 shell min-h-screen"><div className="skeleton w-28 h-28 !rounded-full" /><div className="skeleton h-12 w-1/2 mt-6" /></main>
+    return (
+      <main className="pt-[calc(var(--header-h)+40px)] shell min-h-screen flex gap-8 items-end">
+        <div className="skeleton w-[160px] aspect-[2/3]" />
+        <div className="flex-1 space-y-4"><div className="skeleton h-14 w-1/2" /><div className="skeleton h-5 w-1/3" /></div>
+      </main>
+    )
   }
 
   if (state === 'missing' || !person) {
     return (
       <main className="pt-40 pb-20 min-h-screen shell text-center">
-        <p className="font-display font-black text-5xl">We don't have a profile for this person yet</p>
-        <p className="text-[var(--dust)] mt-3">Search their name to see the films they appear in.</p>
+        <p className="font-display font-black text-5xl">We don't have a profile for this person</p>
+        <p className="text-[var(--dust)] mt-3">They may only appear in films outside our 50,000-film catalogue.</p>
         <Link to="/discover" className="btn btn-primary mt-8">Browse all films</Link>
       </main>
     )
   }
 
-  const imdb = person.externalIds?.find((e) => e.source === 'imdb')
-  const initials = person.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-
   return (
-    <main className="page-enter pt-[calc(var(--header-h)+40px)] min-h-screen">
-      <div className="shell max-w-[1000px]">
-        <div className="flex items-center gap-6 sm:gap-8">
-          <span className="w-24 h-24 sm:w-32 sm:h-32 rounded-full grid place-items-center shrink-0 font-display font-black text-4xl bg-[var(--tungsten)] text-[var(--tungsten-ink)]">{initials}</span>
-          <div className="min-w-0">
-            <h1 className="font-display font-black text-[clamp(2.6rem,6vw,4.6rem)] leading-[0.9]">{person.name}</h1>
-            <p className="text-[var(--dust)] mt-2 flex flex-wrap gap-x-4">
-              {[...new Set(person.knownFor ?? [])].map((r) => <span key={r}>{ROLE[r] ?? r}</span>)}
-              {person.birthday && <span>Born {person.birthday.split('-')[0]}</span>}
-              {person.birthplace && <span>{person.birthplace}</span>}
+    <main className="page-enter">
+      {/* Header: portrait over a blurred still from their best-known film */}
+      <section className="relative overflow-hidden pt-[calc(var(--header-h)+48px)] pb-12">
+        {top?.posterPath && (
+          <img src={top.posterPath} alt="" aria-hidden className="absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-25" />
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--velvet)_5%,transparent_100%)]" />
+        <div className="shell relative flex flex-col sm:flex-row gap-8 sm:items-end">
+          {person.photo ? (
+            <span className="w-[150px] sm:w-[200px] aspect-[2/3] shrink-0 rounded-[var(--r-poster)] overflow-hidden shadow-[0_30px_60px_-10px_rgba(0,0,0,0.8)] swap-enter">
+              <Avatar name={person.name} path={person.photo} size="h632" className="!rounded-none w-full h-full text-5xl" />
+            </span>
+          ) : (
+            <Avatar name={person.name} className="w-32 h-32 sm:w-40 sm:h-40 text-5xl !bg-[var(--tungsten)] !text-[var(--tungsten-ink)] swap-enter" />
+          )}
+          <div className="min-w-0 swap-enter" style={{ animationDelay: '80ms' }}>
+            <h1 className="font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,5.6rem)] [text-wrap:balance]">{person.name}</h1>
+            <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-[var(--dust)]">
+              {professions.map((p) => <span key={p}>{p}</span>)}
+              {lifespan && <span className="tabular">{person.died ? lifespan : `Born ${person.born}`}</span>}
             </p>
-            {imdb?.url && <a href={imdb.url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--tungsten)]">Open on IMDb <ExternalLink size={14} /></a>}
+            <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">
+              <div>
+                <dt className="text-[12px] font-semibold text-[var(--dust)]">Films in catalogue</dt>
+                <dd className="font-display font-black text-[40px] leading-none tabular mt-1">{films}</dd>
+              </div>
+              {avg > 0 && (
+                <div>
+                  <dt className="text-[12px] font-semibold text-[var(--dust)]">Average IMDb rating</dt>
+                  <dd className="font-display font-black text-[40px] leading-none tabular mt-1"><span className="text-[var(--tungsten)] text-2xl align-middle mr-1">★</span>{avg.toFixed(1)}</dd>
+                </div>
+              )}
+            </dl>
+            {(imdbUrl || tmdbUrl) && (
+              <a href={imdbUrl ?? tmdbUrl} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4">
+                Open on {imdbUrl ? 'IMDb' : 'TMDB'} <ExternalLink size={14} />
+              </a>
+            )}
           </div>
         </div>
+      </section>
 
-        {person.biography && <p className="mt-10 text-[17px] leading-[1.7] max-w-[68ch]">{person.biography}</p>}
+      {knownFor.length > 0 && (
+        <section className="shell mt-6">
+          <h2 className="section-title mb-6">Known for</h2>
+          <Rail itemWidth="clamp(140px, 42vw, 186px)" label={`${person.name} is known for`}>
+            {knownFor.map((f) => <PosterCard key={f.id} item={f} />)}
+          </Rail>
+        </section>
+      )}
 
-        {person.roles?.length ? (
-          <section className="mt-14">
-            <h2 className="section-title mb-5">Known for</h2>
-            <ul className="border-t border-[var(--line-lo)]">
-              {person.roles.map((r) => (
-                <li key={`${r.contentId}-${r.role}`} className="flex items-baseline gap-4 py-3.5 border-b border-[var(--line-lo)]">
-                  <span className="w-12 text-[var(--dust)] tabular shrink-0">{r.year}</span>
-                  <Link to={`/search?q=${encodeURIComponent(r.contentTitle)}`} className="font-semibold hover:text-[var(--tungsten)] flex-1">{r.contentTitle}</Link>
-                  <span className="text-[13.5px] text-[var(--dust)]">{r.character ? `as ${r.character}` : ROLE[r.role]}</span>
-                </li>
+      {roles.length > 0 && (
+        <section className="shell max-w-[1000px] mt-16">
+          <h2 className="section-title mb-5">Filmography</h2>
+          {roles.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1 mb-5 [scrollbar-width:none]" role="toolbar" aria-label="Filter by role">
+              {roles.map(([r, n]) => (
+                <button key={r} className="chip" aria-pressed={r === activeTab} onClick={() => setTab(r)}>
+                  {TAB[r] ?? r} <span className="tabular opacity-60 ml-1">{n}</span>
+                </button>
               ))}
-            </ul>
-          </section>
-        ) : null}
-      </div>
+            </div>
+          )}
+          <ol key={activeTab} className="swap-enter border-t border-[var(--line-lo)]">
+            {rows.map(({ film, character }) => (
+              <li key={`${film.id}-${character ?? ''}`} className="group relative flex items-center gap-4 py-2.5 border-b border-[var(--line-lo)] transition-colors hover:bg-[var(--screen)]">
+                <span className="w-12 text-[var(--dust)] tabular shrink-0 text-right">{film.year}</span>
+                <span className="w-9 aspect-[2/3] rounded-[3px] overflow-hidden shrink-0 transition-transform duration-300 group-hover:scale-110">
+                  <Poster src={film.posterPath} title={film.title} className="w-full h-full object-cover" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <Link to={`/movie/${film.id}`} className="block font-semibold truncate group-hover:text-[var(--tungsten)] transition-colors after:absolute after:inset-0 after:content-['']">{film.title}</Link>
+                  {character && <span className="block text-[13.5px] text-[var(--dust)] truncate">as {character}</span>}
+                </span>
+                {film.rating ? (
+                  <span className="text-[14px] tabular shrink-0 pr-2"><span className="text-[var(--tungsten)]">★</span> {film.rating.toFixed(1)}
+                    <span className="text-[var(--dim)] ml-1.5 hidden sm:inline">{formatVotes(film.popularity)}</span></span>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
     </main>
   )
 }

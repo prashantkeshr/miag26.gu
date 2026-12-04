@@ -16,6 +16,7 @@ const MoviePage = lazy(() => import('@/pages/Movie').then((m) => ({ default: m.M
 const WatchlistPage = lazy(() => import('@/pages/Watchlist').then((m) => ({ default: m.WatchlistPage })))
 const PersonPage = lazy(() => import('@/pages/Person').then((m) => ({ default: m.PersonPage })))
 const CollectionPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionPage })))
+const CollectionsPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionsPage })))
 const DevelopersPage = lazy(() => import('@/pages/Developers').then((m) => ({ default: m.DevelopersPage })))
 
 function PageLoader() {
@@ -88,6 +89,7 @@ function AppShell() {
             <Route path="/watchlist" element={<WatchlistPage />} />
             <Route path="/person/:id" element={<PersonPage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />
+            <Route path="/collections" element={<CollectionsPage />} />
             <Route path="/developers" element={<DevelopersPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

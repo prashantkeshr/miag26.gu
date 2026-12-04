@@ -27,7 +27,7 @@ export function Footer() {
           </ul>
         </nav>
         <div className="text-[13px] text-[var(--dust)] space-y-3">
-          <p>Ratings and vote counts come from IMDb datasets. Posters, trailers and plot summaries come from TMDB. Streaming availability comes from JustWatch.</p>
+          <p>Ratings and vote counts come from IMDb datasets. Posters, cast photos, trailers and plot summaries come from TMDB. Where-to-watch data is provided by JustWatch through TMDB.</p>
           <p>This product uses the TMDB API but is not endorsed or certified by TMDB. MOVI.GURU is not affiliated with any studio or streaming service.</p>
         </div>
       </div>

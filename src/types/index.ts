@@ -101,6 +101,11 @@ export interface Content extends ContentSummary {
   directors?: string[]
   writers?: string[]
   cast?: CastMember[]
+  crew?: CrewMember[]
+  /** TMDB collection this film belongs to (only when 2+ parts are in the catalogue) */
+  collection?: { id: string; name: string } | null
+  /** Where-to-watch offers per market code, compiled from JustWatch */
+  availability?: Record<string, Offer[]>
   franchise?: string
   collections?: string[]
   versions?: ContentVersion[]
@@ -116,9 +121,51 @@ export interface Content extends ContentSummary {
 export interface CastMember {
   personId: string
   name: string
-  character?: string
+  character?: string | null
   order?: number
-  profilePath?: string
+  /** TMDB image path, e.g. /abc.jpg; build the URL with tmdbImg() */
+  profilePath?: string | null
+}
+
+export interface CrewMember {
+  personId: string
+  name: string
+  role: PersonRole['role']
+  profilePath?: string | null
+}
+
+export type OfferType = 'subscription' | 'free' | 'ad_supported' | 'rent' | 'buy' | 'other'
+
+/** Compact where-to-watch offer: provider, type, link, quality */
+export interface Offer {
+  /** provider name */
+  p: string
+  t: OfferType
+  /** TMDB provider logo path */
+  l?: string
+  /** TMDB watch page for this film and country (JustWatch data) */
+  u?: string
+  q?: string
+}
+
+/** A person as compiled into /data/people/{shard}.json */
+export interface PersonRecord {
+  id: string
+  name: string
+  photo?: string
+  born?: number
+  died?: number
+  professions?: string[]
+  /** [contentId, role, character?] */
+  credits: [string, PersonRole['role'], string?][]
+}
+
+/** A film series from /data/collections/index.json; parts are content ids in release order */
+export interface CollectionRecord {
+  id: string
+  name: string
+  parts: string[]
+  votes: number
 }
 
 // ─── Trailer ─────────────────────────────────────────────────────────────────

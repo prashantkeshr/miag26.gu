@@ -319,6 +319,20 @@ input { font: inherit; color: inherit; }
 .tile:hover .tile-art { transform: translateX(6%) rotate(-5deg) scale(1.04); }
 .tile:hover .tile-art img { opacity: 0.8; }
 
+/* Film-series tile: a fan of three posters that opens on hover */
+.series-card { transition: transform 500ms var(--ease-out); }
+.series-card[data-i="0"]   { transform: rotate(-9deg) translateY(8px); }
+.series-card[data-i="1"]   { transform: translateY(-6px); z-index: 2; }
+.series-card[data-i="2"]   { transform: rotate(9deg) translateY(8px); }
+.series-card[data-i="0.5"] { transform: rotate(-6deg) translateY(4px); }
+.series-card[data-i="1.5"] { transform: rotate(6deg) translateY(4px); z-index: 2; }
+.series-tile:hover .series-card[data-i="0"]   { transform: rotate(-15deg) translate(-16px, 6px); }
+.series-tile:hover .series-card[data-i="1"]   { transform: translateY(-14px) scale(1.05); }
+.series-tile:hover .series-card[data-i="2"]   { transform: rotate(15deg) translate(16px, 6px); }
+.series-tile:hover .series-card[data-i="0.5"] { transform: rotate(-11deg) translate(-12px, 2px); }
+.series-tile:hover .series-card[data-i="1.5"] { transform: rotate(11deg) translate(12px, 2px); }
+.series-current .pc-frame { box-shadow: 0 0 0 2px var(--tungsten); }
+
 /* ── Chips ────────────────────────────────────────────────────────────── */
 .chip {
   display: inline-flex;

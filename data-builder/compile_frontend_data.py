@@ -22,6 +22,8 @@ from pathlib import Path
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
+from build_phase3_tmdb import best_trailer
+
 logging.basicConfig(level=logging.INFO, format='%(asctime)s  %(message)s', datefmt='%H:%M:%S')
 log = logging.getLogger(__name__)
 
@@ -97,26 +99,95 @@ def _write(path: Path, data) -> None:
 
 # ─── People lookup ────────────────────────────────────────────────────────────
 
-def build_people_lookup() -> dict:
-    """nconst → name from people shards."""
+def build_people_lookup(needed: set | None = None) -> dict:
+    """nconst → {name, born, died, professions} from people shards (only `needed` ids if given)."""
     people_dir = _ORIG_BUILDER / 'output' / 'people'
     shards = sorted(people_dir.glob('*.json'))
     if not shards:
         log.warning('No people shards found, cast/crew names will be missing')
         return {}
 
-    log.info(f'Building nconst→name lookup from {len(shards)} people shard(s)…')
+    log.info(f'Loading people from {len(shards)} shard(s)…')
     lookup = {}
     for shard_path in shards:
         with open(shard_path, 'r', encoding='utf-8') as f:
             people = json.load(f)
         for p in people:
             nconst = (p.get('identifiers') or {}).get('imdb')
-            if nconst and p.get('name'):
-                lookup[nconst] = p['name']
-        log.info(f'  {shard_path.name}: {len(people):,} people → lookup size {len(lookup):,}')
-
+            if nconst and p.get('name') and (needed is None or nconst in needed):
+                lookup[nconst] = {'name': p['name'], 'born': p.get('birth_year'), 'died': p.get('death_year'),
+                                  'professions': p.get('professions') or []}
+        del people
+        log.info(f'  {shard_path.name}: lookup size {len(lookup):,}')
     return lookup
+
+
+# ─── TMDB extras: credits, collections, availability ─────────────────────────
+
+CACHE_ROOT = _ORIG_BUILDER / 'cache'
+MARKETS = ['IN', 'US', 'GB', 'JP', 'KR', 'AU']
+ROLE_FOR_JOB = {'Director': 'director', 'Screenplay': 'writer', 'Writer': 'writer', 'Story': 'writer',
+                'Novel': 'writer', 'Author': 'writer', 'Original Music Composer': 'composer',
+                'Director of Photography': 'cinematographer'}
+
+
+def name_key(name: str) -> str:
+    return re.sub(r'[^a-z0-9]', '', normalize(name or ''))
+
+
+def load_credits(tmdb_id) -> dict | None:
+    if not tmdb_id:
+        return None
+    p = CACHE_ROOT / 'tmdb_credits' / f'{tmdb_id}.json'
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+
+
+def load_tmdb_extras(tmdb_id) -> tuple[dict | None, list | None]:
+    """(belongs_to_collection, [best YouTube trailer]) from the cached TMDB movie record."""
+    if not tmdb_id:
+        return None, None
+    p = CACHE_ROOT / 'tmdb' / f'{tmdb_id}.json'
+    if not p.exists():
+        return None, None
+    b = p.read_bytes()
+    if b'"belongs_to_collection":{' not in b and b'"videos"' not in b:
+        return None, None
+    try:
+        data = json.loads(b) or {}
+    except Exception:
+        return None, None
+    t = best_trailer((data.get('videos') or {}).get('results') or [])
+    trailer = [{'site': 'youtube', 'key': t['key'], 'name': t.get('name', 'Trailer'),
+                'type': (t.get('type') or 'Trailer').lower(), 'official': bool(t.get('official'))}] if t else None
+    return data.get('belongs_to_collection'), trailer
+
+
+OFFER_TYPES = ('subscription', 'free', 'ad_supported', 'rent', 'buy')
+
+
+def load_availability(tmdb_id) -> dict | None:
+    """{market: [{p: provider, t: type, l: logo path, u: TMDB watch link}]} from Phase 4 (TMDB watch/providers, data by JustWatch)."""
+    if not tmdb_id:
+        return None
+    path = CACHE_ROOT / 'tmdb_providers' / f'{tmdb_id}.json'
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding='utf-8'))
+    out = {}
+    for mk in MARKETS:
+        m = data.get(mk)
+        if not m:
+            continue
+        offers = []
+        for t in OFFER_TYPES:
+            for name, logo in m.get(t) or []:
+                o = {'p': name, 't': t}
+                if logo: o['l'] = logo
+                if m.get('link'): o['u'] = m['link']
+                offers.append(o)
+        if offers:
+            out[mk] = offers
+    return out or None
 
 
 # ─── Movie transform ──────────────────────────────────────────────────────────
@@ -152,15 +223,41 @@ def transform_movie(m: dict, people: dict) -> dict:
     countries = list(dict.fromkeys(countries))
     languages = list(dict.fromkeys(languages))
 
-    # People
+    # People: IMDb ids for directors/writers/cast, enriched with TMDB credits (photos, characters, full cast)
     ppl = m.get('people', {}) or {}
-    directors = [people.get(n, n) for n in (ppl.get('directors') or [])]
-    writers   = [people.get(n, n) for n in (ppl.get('writers')   or [])]
-    cast_raw  = ppl.get('cast') or []
-    cast = [
-        {'personId': n, 'name': people.get(n, n), 'order': i + 1}
-        for i, n in enumerate(cast_raw[:10])
-    ]
+    pname = lambda n: (people.get(n) or {}).get('name', n)
+    credits = load_credits(tmdb_id) or {'cast': [], 'crew': []}
+    imdb_by_name = {}
+    for n in (ppl.get('cast') or []) + (ppl.get('directors') or []) + (ppl.get('writers') or []):
+        imdb_by_name.setdefault(name_key(pname(n)), n)
+
+    def pid(tmdb_person: dict) -> str:
+        return imdb_by_name.get(name_key(tmdb_person.get('name'))) or f"t{tmdb_person['id']}"
+
+    if credits['cast']:
+        cast = [{'personId': pid(c), 'name': c['name'], 'character': c.get('character') or None,
+                 'profilePath': c.get('profile'), 'order': i + 1} for i, c in enumerate(credits['cast'][:15])]
+    else:
+        cast = [{'personId': n, 'name': pname(n), 'order': i + 1} for i, n in enumerate((ppl.get('cast') or [])[:10])]
+
+    crew = []
+    seen_crew = set()
+    tmdb_crew = {(name_key(c['name']), ROLE_FOR_JOB.get(c['job'])): c for c in credits['crew']}
+    for role, key in (('director', 'directors'), ('writer', 'writers')):
+        for n in ppl.get(key) or []:
+            t = tmdb_crew.get((name_key(pname(n)), role))
+            crew.append({'personId': n, 'name': pname(n), 'role': role, 'profilePath': t and t.get('profile')})
+            seen_crew.add((n, role))
+    for c in credits['crew']:
+        role = ROLE_FOR_JOB.get(c['job'])
+        if role in ('composer', 'cinematographer') or (role and not ppl.get(role + 's')):
+            k = (pid(c), role)
+            if k not in seen_crew:
+                seen_crew.add(k)
+                crew.append({'personId': k[0], 'name': c['name'], 'role': role, 'profilePath': c.get('profile')})
+    directors = [c['name'] for c in crew if c['role'] == 'director']
+    writers = [c['name'] for c in crew if c['role'] == 'writer']
+    coll, cached_trailer = load_tmdb_extras(tmdb_id)
 
     # Aliases (keep first 10 non-duplicate non-primary titles)
     primary = m['title']['primary'] or ''
@@ -203,11 +300,75 @@ def transform_movie(m: dict, people: dict) -> dict:
         'directors':       directors or None,
         'writers':         writers or None,
         'cast':            cast or None,
-        'trailers':        m.get('trailers') or None,
+        'crew':            crew or None,
+        'collection':      ({'id': f"c{coll['id']}", 'name': coll['name']} if coll else None),
+        'availability':    load_availability(tmdb_id),
+        'trailers':        m.get('trailers') or cached_trailer,
         'externalIds':     ext_ids or None,
         'sources':         sources or None,
         'lastUpdated':     (m.get('data_quality') or {}).get('last_updated'),
     }
+
+
+PEOPLE_WRITTEN = [0]
+
+
+def person_shard(pid: str) -> str:
+    digits = re.sub(r'\D', '', pid)
+    return digits[-3:].rjust(3, '0')
+
+
+def write_people(all_content: list, people: dict) -> None:
+    """people/{shard}.json: {personId: {id, name, photo, born, died, professions, credits:[[contentId, role, character]]}}"""
+    log.info('Writing people…')
+    out: dict[str, dict] = {}
+    for c in all_content:
+        entries = [(p['personId'], p['name'], p.get('profilePath'), 'actor', p.get('character')) for p in c.get('cast') or []]
+        entries += [(p['personId'], p['name'], p.get('profilePath'), p['role'], None) for p in c.get('crew') or []]
+        for pid, name, photo, role, character in entries:
+            rec = out.get(pid)
+            if rec is None:
+                info = people.get(pid) or {}
+                rec = out[pid] = {'id': pid, 'name': info.get('name') or name}
+                for k in ('born', 'died'):
+                    if info.get(k): rec[k] = info[k]
+                if info.get('professions'): rec['professions'] = info['professions']
+                rec['credits'] = []
+            if photo and not rec.get('photo'):
+                rec['photo'] = photo
+            rec['credits'].append([c['id'], role, character] if character else [c['id'], role])
+    shards: dict[str, dict] = defaultdict(dict)
+    for pid, rec in out.items():
+        shards[person_shard(pid)][pid] = rec
+    for key, recs in shards.items():
+        _write(MOVI_DATA / 'people' / f'{key}.json', recs)
+    PEOPLE_WRITTEN[0] = len(out)
+    log.info(f'  {len(out):,} people in {len(shards)} shards')
+
+
+def write_collections(all_content: list) -> int:
+    groups: dict[str, dict] = {}
+    by_id = {c['id']: c for c in all_content}
+    for c in all_content:
+        col = c.get('collection')
+        if col:
+            groups.setdefault(col['id'], {'id': col['id'], 'name': col['name'], 'parts': []})['parts'].append(c['id'])
+    cols = []
+    for g in groups.values():
+        if len(g['parts']) < 2:
+            continue
+        g['parts'].sort(key=lambda i: by_id[i]['year'] or 9999)
+        g['votes'] = sum(by_id[i].get('popularity') or 0 for i in g['parts'])
+        cols.append(g)
+    cols.sort(key=lambda g: g['votes'], reverse=True)
+    # Films whose collection has <2 parts on the site lose the link
+    keep = {g['id'] for g in cols}
+    for c in all_content:
+        if c.get('collection') and c['collection']['id'] not in keep:
+            c['collection'] = None
+    _write(MOVI_DATA / 'collections' / 'index.json', cols)
+    log.info(f'  {len(cols):,} collections with 2+ films')
+    return len(cols)
 
 
 def to_search_entry(c: dict) -> dict:
@@ -240,9 +401,6 @@ def main():
     log.info('MOVI compile: data-builder output → frontend static data')
     log.info('=' * 60)
 
-    # Build people lookup
-    people = build_people_lookup()
-
     # Load movies shard
     shard_path = OUTPUT_DIR / 'movies' / '00.json'
     log.info(f'Loading {shard_path} …')
@@ -262,6 +420,12 @@ def main():
         raw_movies = raw_movies[:args.top]
         log.info(f'  Top {len(raw_movies):,} by IMDb votes (slim deploy build)')
 
+    needed = set()
+    for m in raw_movies:
+        for v in (m.get('people') or {}).values():
+            needed.update(v or [])
+    people = build_people_lookup(needed)
+
     # Transform all movies
     log.info('Transforming movies…')
     shards: dict[str, list] = defaultdict(list)
@@ -274,6 +438,9 @@ def main():
             log.info(f'  {i+1:,} / {len(raw_movies):,} transformed')
 
     log.info(f'  Done. {len(all_content):,} movies → {len(shards)} shards')
+
+    write_people(all_content, people)
+    n_collections = write_collections(all_content)
 
     # Write content shards
     log.info(f'Writing content shards to {MOVI_DATA / "content"} …')
@@ -299,10 +466,11 @@ def main():
         'schemaVersion':        '2.0',
         'generatedAt':          datetime.now(timezone.utc).isoformat(),
         'contentCount':         len(all_content),
-        'peopleCount':          len(people),
+        'peopleCount':          PEOPLE_WRITTEN[0],
         'providerCount':        8,
         'marketCount':          6,
-        'availabilityCount':    0,
+        'availabilityCount':    sum(1 for c in all_content if c.get('availability')),
+        'collectionCount':      n_collections,
         'tmdbEnriched':         with_tmdb,
         'withPoster':           with_poster,
         'withOverview':         with_overview,

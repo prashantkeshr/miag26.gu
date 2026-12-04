@@ -3,12 +3,11 @@ import type {
   Content,
   ContentSummary,
   SearchIndexEntry,
-  AvailabilityEntry,
   Provider,
   Market,
-  Person,
+  PersonRecord,
+  CollectionRecord,
 } from '@/types'
-import type { CollectionData, CollectionSummary } from '@/services/intelligenceEngine'
 
 const BASE = '/data'
 const cache = new Map<string, unknown>()
@@ -47,35 +46,21 @@ export async function loadMarkets(): Promise<Market[]> {
   return fetchJSON<Market[]>(`${BASE}/v1/markets/index.json`)
 }
 
-export async function loadAvailability(market: string): Promise<AvailabilityEntry[]> {
+/** People are sharded by the last three digits of their id (nm0000138 → 138, t6193 → 193). */
+export async function loadPerson(id: string): Promise<PersonRecord> {
+  const shard = id.replace(/\D/g, '').slice(-3).padStart(3, '0')
+  const people = await fetchJSON<Record<string, PersonRecord>>(`${BASE}/people/${shard}.json`)
+  const person = people[id]
+  if (!person) throw new Error(`Person ${id} not found`)
+  return person
+}
+
+export async function loadCollections(): Promise<CollectionRecord[]> {
   try {
-    return await fetchJSON<AvailabilityEntry[]>(`${BASE}/v1/availability/${market}.json`)
+    return await fetchJSON<CollectionRecord[]>(`${BASE}/collections/index.json`)
   } catch {
     return []
   }
-}
-
-export async function loadPerson(id: string): Promise<Person> {
-  return fetchJSON<Person>(`${BASE}/v1/people/${id}.json`)
-}
-
-export async function loadCollectionIndex(): Promise<CollectionSummary[]> {
-  try {
-    return await fetchJSON<CollectionSummary[]>(`${BASE}/v1/collections/index.json`)
-  } catch {
-    return []
-  }
-}
-
-export async function loadCollection(id: string): Promise<CollectionData> {
-  return fetchJSON<CollectionData>(`${BASE}/v1/collections/${id}.json`)
-}
-
-export function getAvailabilityForContent(
-  availability: AvailabilityEntry[],
-  contentId: string
-): AvailabilityEntry[] {
-  return availability.filter((a) => a.contentId === contentId)
 }
 
 export function searchIndexToSummary(entry: SearchIndexEntry): ContentSummary {

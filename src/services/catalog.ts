@@ -187,3 +187,12 @@ export function formatRuntime(min?: number) {
   const m = min % 60
   return h ? `${h}h ${m}m` : `${m}m`
 }
+
+/** TMDB image URL from a path like /abc.jpg (cast photos); full URLs pass through. */
+export function tmdbImg(path?: string | null, size: 'w92' | 'w185' | 'w342' | 'h632' = 'w185') {
+  if (!path) return undefined
+  return path.startsWith('http') ? path : `https://image.tmdb.org/t/p/${size}${path}`
+}
+
+export const initials = (name: string) =>
+  name.split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase()

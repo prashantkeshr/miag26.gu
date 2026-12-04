@@ -11,6 +11,7 @@ import {
   browse, topRanked, mostVoted, newReleases, hiddenGems, postersFor, byIds,
   MOODS, DECADES, genreLabel,
 } from '@/services/catalog'
+import { CollectionTile, useCollections } from '@/components/content/CollectionTile'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
@@ -74,6 +75,19 @@ function MoodTiles() {
           </Link>
         ))}
       </div>
+    </section>
+  )
+}
+
+function SeriesRail() {
+  const series = useCollections().slice(0, 16)
+  if (!series.length) return null
+  return (
+    <section className="shell mt-20">
+      <SectionHeader title="Film series" description="Trilogies, sagas and franchises, every part in release order" href="/collections" />
+      <Rail itemWidth="clamp(200px, 58vw, 250px)" label="Film series">
+        {series.map((c) => <CollectionTile key={c.id} col={c} />)}
+      </Rail>
     </section>
   )
 }
@@ -157,6 +171,7 @@ export function HomePage() {
         <PosterRail items={fanFavourites} label="Fan favourites" />
       </section>
 
+      <SeriesRail />
       <MoodTiles />
       <DecadeRail />
     </main>

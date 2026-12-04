@@ -3,47 +3,53 @@ import { Code, Database, FileJson, Globe, Zap, ChevronRight, Copy, Check } from 
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/data/manifest.json', desc: 'Registry manifest with counts and dataset info' },
-  { method: 'GET', path: '/data/v1/search/index.json', desc: 'Unified search index for all entities' },
-  { method: 'GET', path: '/data/v1/content/{id}.json', desc: 'Full content record by ID' },
-  { method: 'GET', path: '/data/v1/people/{id}.json', desc: 'Person record by ID' },
-  { method: 'GET', path: '/data/v1/providers/index.json', desc: 'All streaming providers' },
-  { method: 'GET', path: '/data/v1/markets/index.json', desc: 'All supported markets' },
-  { method: 'GET', path: '/data/v1/availability/{market}.json', desc: 'Availability pack by market code (IN, US, GB...)' },
+  { method: 'GET', path: '/data/manifest.json', desc: 'Dataset counts and build date' },
+  { method: 'GET', path: '/data/content/00305.json', desc: 'Films by shard: the first five digits of a MOV- id (MOV-00305635 is in 00305)' },
+  { method: 'GET', path: '/data/people/138.json', desc: 'People by shard: the last three digits of their id (nm0000138 is in 138)' },
+  { method: 'GET', path: '/data/collections/index.json', desc: 'Film series, parts in release order' },
+  { method: 'GET', path: '/data/v1/providers/index.json', desc: 'Streaming providers' },
+  { method: 'GET', path: '/data/v1/markets/index.json', desc: 'Supported countries' },
+  { method: 'GET', path: '/data/search/index.json', desc: 'Search index: 50,000 films with title, year, genres, rating and votes (large)' },
 ]
 
+const QUICK_START = `// A film lives in the shard named by the first five digits of its id
+const id = 'MOV-00305635'
+const shard = await fetch(\`/data/content/\${id.split('-')[1].slice(0, 5)}.json\`).then((r) => r.json())
+const film = shard.find((f) => f.id === id)
+console.log(film.title, film.availability?.IN)
+
+// A person lives in the shard named by the last three digits of their id
+const people = await fetch('/data/people/138.json').then((r) => r.json())
+console.log(people['nm0000138'].credits.length)`
+
 const SAMPLE_CONTENT = `{
-  "id": "content_001",
-  "type": "movie",
+  "id": "MOV-00305635",
   "title": "Inception",
   "year": 2010,
   "runtime": 148,
-  "genres": ["Action", "Science Fiction"],
-  "languages": ["en"],
-  "rating": 8.4,
-  "directors": ["person_001"],
+  "genres": ["Action", "Adventure", "Sci-Fi"],
+  "rating": 8.8,
   "cast": [
-    { "personId": "person_002", "name": "Leonardo DiCaprio", "character": "Dom Cobb" }
+    { "personId": "nm0000138", "name": "Leonardo DiCaprio",
+      "character": "Dom Cobb", "profilePath": "/wo2hJpn04vbtmh0B9utCFdsQhxM.jpg" }
   ],
-  "externalIds": [
-    { "source": "imdb", "id": "tt1375666" }
-  ]
+  "crew": [{ "personId": "nm0634240", "name": "Christopher Nolan", "role": "director" }],
+  "collection": null,
+  "availability": {
+    "IN": [{ "p": "JioHotstar", "t": "subscription", "u": "https://…" }]
+  }
 }`
 
-const SAMPLE_AVAILABILITY = `[
-  {
-    "id": "avail_001_IN_netflix",
-    "contentId": "content_001",
-    "market": "IN",
-    "providerId": "provider_netflix",
-    "providerName": "Netflix",
-    "type": "subscription",
-    "audioLanguages": ["en", "hi"],
-    "resolution": "4k",
-    "status": "confirmed",
-    "lastVerified": "2026-09-25"
+const SAMPLE_PERSON = `{
+  "nm0000138": {
+    "id": "nm0000138",
+    "name": "Leonardo DiCaprio",
+    "photo": "/wo2hJpn04vbtmh0B9utCFdsQhxM.jpg",
+    "born": 1974,
+    "professions": ["actor", "producer"],
+    "credits": [["MOV-00305635", "actor", "Dom Cobb"]]
   }
-]`
+}`
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
@@ -64,20 +70,20 @@ function CopyButton({ text }: { text: string }) {
 }
 
 export function DevelopersPage() {
-  const [activeEndpoint, setActiveEndpoint] = useState(ENDPOINTS[2])
+  const [activeEndpoint, setActiveEndpoint] = useState(ENDPOINTS[1])
   const [response, setResponse] = useState('')
   const [loading, setLoading] = useState(false)
 
   useDocumentMeta({
     title: 'Developer API',
     description:
-      'Explore the MOVI static JSON API. Zero auth, zero rate limits — open access to global streaming availability data.',
+      'The static JSON files behind MOVI.GURU: films, people, film series and where to watch.',
   })
 
   const tryEndpoint = async (path: string) => {
     setLoading(true)
     setResponse('')
-    const url = path.replace('{id}', 'content_001').replace('{market}', 'IN')
+    const url = path
     try {
       const res = await fetch(url)
       const data = await res.json() as unknown
@@ -135,21 +141,10 @@ export function DevelopersPage() {
             rounded-[var(--radius-xl)] overflow-hidden">
             <div className="px-4 py-2.5 border-b border-[var(--border)] flex items-center justify-between">
               <span className="text-xs font-mono text-[var(--text-muted)]">JavaScript</span>
-              <CopyButton text={`// Fetch a content record\nconst res = await fetch('/data/v1/content/content_001.json')\nconst movie = await res.json()\nconsole.log(movie.title) // "Inception"\n\n// Get availability for India\nconst avail = await fetch('/data/v1/availability/IN.json')\nconst inAvailability = await avail.json()\n\n// Load the search index\nconst idx = await fetch('/data/v1/search/index.json')\nconst searchIndex = await idx.json()`} />
+              <CopyButton text={QUICK_START} />
             </div>
             <pre className="p-4 text-xs font-mono text-[var(--accent)] overflow-x-auto leading-relaxed">
-{`// Fetch a content record
-const res = await fetch('/data/v1/content/content_001.json')
-const movie = await res.json()
-console.log(movie.title) // "Inception"
-
-// Get availability for India
-const avail = await fetch('/data/v1/availability/IN.json')
-const inAvailability = await avail.json()
-
-// Load the search index
-const idx = await fetch('/data/v1/search/index.json')
-const searchIndex = await idx.json()`}
+{QUICK_START}
             </pre>
           </div>
         </section>
@@ -244,7 +239,7 @@ const searchIndex = await idx.json()`}
           <div className="grid lg:grid-cols-2 gap-4">
             {[
               { title: 'Content Object', code: SAMPLE_CONTENT },
-              { title: 'Availability Entry', code: SAMPLE_AVAILABILITY },
+              { title: 'Person record', code: SAMPLE_PERSON },
             ].map(({ title, code }) => (
               <div key={title} className="bg-[var(--bg-card)] border border-[var(--border)]
                 rounded-[var(--radius-xl)] overflow-hidden">
@@ -266,9 +261,9 @@ const searchIndex = await idx.json()`}
           <ul className="space-y-1">
             {[
               'This is a static file API — no dynamic queries, no server-side processing',
-              'No API keys or authentication in V1',
+              'No API keys or authentication',
               'No server-side rate limiting — please be courteous with request frequency',
-              'Availability data is dataset-verified, not real-time',
+              'Where-to-watch offers come from JustWatch and are refreshed when the dataset is rebuilt, not in real time',
               'Always verify final availability on the provider before subscribing',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2 text-xs text-[var(--text-muted)]">

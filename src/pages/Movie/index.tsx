@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { Play, Plus, Check, ExternalLink, Heart } from 'lucide-react'
-import type { Content } from '@/types'
+import type { Content, CrewMember, Offer, OfferType } from '@/types'
 import { loadContent } from '@/services/dataLoader'
-import { related, formatRuntime, formatVotes, genreLabel } from '@/services/catalog'
+import { related, formatRuntime, formatVotes, genreLabel, byIds, tmdbImg } from '@/services/catalog'
+import { useCollections, seriesName } from '@/components/content/CollectionTile'
+import { Avatar } from '@/components/ui/Avatar'
 import { Rail } from '@/components/content/Rail'
 import { PosterCard } from '@/components/content/PosterCard'
 import { Poster } from '@/components/ui/Poster'
@@ -17,30 +19,62 @@ const LANG: Record<string, string> = {
   pt: 'Portuguese', ru: 'Russian', zh: 'Chinese', cn: 'Cantonese', sv: 'Swedish', da: 'Danish', fa: 'Persian',
 }
 const JUSTWATCH: Record<string, string> = { IN: 'in', US: 'us', GB: 'uk', JP: 'jp', KR: 'kr', AU: 'au' }
-const SECTIONS = [
+const MARKET_NAME: Record<string, string> = { IN: 'India', US: 'the US', GB: 'the UK', JP: 'Japan', KR: 'South Korea', AU: 'Australia' }
+const OFFER_GROUPS: { type: OfferType; label: string }[] = [
+  { type: 'subscription', label: 'Stream' },
+  { type: 'free', label: 'Free' },
+  { type: 'ad_supported', label: 'Free with ads' },
+  { type: 'rent', label: 'Rent' },
+  { type: 'buy', label: 'Buy' },
+]
+const ALL_SECTIONS = [
   { id: 'story', label: 'Storyline' },
   { id: 'cast', label: 'Cast & crew' },
   { id: 'watch', label: 'Where to watch' },
+  { id: 'series', label: 'Series' },
   { id: 'details', label: 'Details' },
   { id: 'more', label: 'More like this' },
 ]
 
-const SECTION_IDS = SECTIONS.map((s) => s.id)
+const CREW_LABEL: Record<string, [string, string]> = {
+  director: ['Director', 'Directors'], writer: ['Writer', 'Writers'],
+  composer: ['Music', 'Music'], cinematographer: ['Cinematography', 'Cinematography'],
+}
 
-const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-
-function CreditRow({ label, names }: { label: string; names?: string[] | null }) {
-  if (!names?.length) return null
+function CreditRow({ role, crew }: { role: string; crew: CrewMember[] }) {
+  const people = crew.filter((c) => c.role === role)
+  if (!people.length) return null
   return (
     <div className="flex gap-6 py-3.5 border-b border-[var(--line-lo)]">
-      <dt className="w-28 shrink-0 font-semibold">{label}</dt>
+      <dt className="w-32 shrink-0 font-semibold">{CREW_LABEL[role][people.length > 1 ? 1 : 0]}</dt>
       <dd className="flex flex-wrap gap-x-4 gap-y-1">
-        {names.map((n) => (
-          <Link key={n} to={`/search?q=${encodeURIComponent(n)}`} className="text-[var(--tungsten)] hover:underline underline-offset-4">{n}</Link>
+        {people.map((p) => (
+          <Link key={p.personId} to={`/person/${p.personId}`} className="text-[var(--tungsten)] hover:underline underline-offset-4">{p.name}</Link>
         ))}
       </dd>
     </div>
   )
+}
+
+function OfferChip({ offer }: { offer: Offer }) {
+  const body = (
+    <>
+      {offer.l ? (
+        <img src={tmdbImg(offer.l, 'w92')} alt="" loading="lazy" className="w-8 h-8 rounded-[7px] shrink-0 object-cover transition-transform duration-300 group-hover:scale-110" />
+      ) : (
+        <span className="w-8 h-8 rounded-[7px] grid place-items-center shrink-0 font-display font-black text-[15px] bg-[var(--seat)] text-[var(--light)]" aria-hidden>
+          {offer.p.charAt(0)}
+        </span>
+      )}
+      <span className="font-semibold text-[14.5px] leading-tight">{offer.p}</span>
+      {offer.q && offer.q !== 'sd' && <span className="text-[11px] font-bold uppercase text-[var(--dust)] border border-[var(--line)] rounded px-1">{offer.q}</span>}
+      {offer.u && <ExternalLink size={14} className="text-[var(--dust)] ml-auto group-hover:text-[var(--tungsten)]" />}
+    </>
+  )
+  const cls = 'group flex items-center gap-3 h-12 pl-2 pr-3.5 rounded-[10px] border border-[var(--line)] bg-[var(--velvet)] transition-all duration-300 hover:border-[var(--tungsten)] hover:-translate-y-0.5'
+  return offer.u
+    ? <a href={offer.u} target="_blank" rel="noopener noreferrer" className={cls}>{body}</a>
+    : <span className={cls}>{body}</span>
 }
 
 function useActiveSection(ids: string[], ready: unknown) {
@@ -66,8 +100,13 @@ export function MoviePage() {
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [trailer, setTrailer] = useState<string | null>(null)
   const [castAll, setCastAll] = useState(false)
-  const { prefs, toggleWatchlist, toggleFavorite, addRecentlyViewed } = usePreferences()
-  const active = useActiveSection(SECTION_IDS, film)
+  const { prefs, setPrefs, toggleWatchlist, toggleFavorite, addRecentlyViewed } = usePreferences()
+  const collections = useCollections()
+  const series = film?.collection ? collections.find((c) => c.id === film.collection!.id) : undefined
+  const seriesFilms = useMemo(() => (series ? byIds(series.parts) : []), [series])
+  const sections = useMemo(() => ALL_SECTIONS.filter((s) => s.id !== 'series' || seriesFilms.length), [seriesFilms.length])
+  const sectionIds = useMemo(() => sections.map((s) => s.id), [sections])
+  const active = useActiveSection(sectionIds, film)
 
   useEffect(() => {
     if (!id) return
@@ -126,6 +165,9 @@ export function MoviePage() {
   const cast = film.cast ?? []
   const shownCast = castAll ? cast : cast.slice(0, 12)
   const jw = `https://www.justwatch.com/${JUSTWATCH[prefs.market] ?? 'us'}/search?q=${encodeURIComponent(film.title)}`
+  const offers = film.availability?.[prefs.market] ?? []
+  const elsewhere = Object.keys(film.availability ?? {}).filter((m) => m !== prefs.market && film.availability![m].length)
+  const crew = film.crew ?? []
 
   return (
     <main className="page-enter">
@@ -194,7 +236,7 @@ export function MoviePage() {
       {/* ── Section nav ── */}
       <nav className="sticky top-[var(--header-h)] z-30 bg-[var(--veil)] backdrop-blur-xl border-b border-[var(--line-lo)]" aria-label="On this page">
         <div className="shell flex gap-1 overflow-x-auto [scrollbar-width:none]">
-          {SECTIONS.map((s) => (
+          {sections.map((s) => (
             <a key={s.id} href={`#${s.id}`}
               className={`relative shrink-0 px-3.5 py-3.5 text-[14px] font-semibold transition-colors ${active === s.id ? 'text-[var(--light)]' : 'text-[var(--dust)] hover:text-[var(--light)]'}`}>
               {s.label}
@@ -224,12 +266,10 @@ export function MoviePage() {
             {cast.length > 0 && (
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 {shownCast.map((m, i) => (
-                  <li key={`${m.personId}-${i}`} className="group flex items-center gap-4 p-1.5 -m-1.5 rounded-full transition-colors hover:bg-[var(--screen)]">
-                    <span className="w-14 h-14 rounded-full grid place-items-center shrink-0 font-display font-extrabold text-xl bg-[var(--seat)] text-[var(--dust)] transition-all duration-300 group-hover:bg-[var(--tungsten)] group-hover:text-[var(--tungsten-ink)] group-hover:scale-105">
-                      {initials(m.name)}
-                    </span>
+                  <li key={`${m.personId}-${i}`} className="group relative flex items-center gap-4 p-1.5 -m-1.5 rounded-full transition-colors hover:bg-[var(--screen)]">
+                    <Avatar name={m.name} path={m.profilePath} className="w-14 h-14 text-xl transition-transform duration-300 group-hover:scale-105 group-hover:ring-2 group-hover:ring-[var(--tungsten)]" />
                     <span className="min-w-0">
-                      <Link to={`/search?q=${encodeURIComponent(m.name)}`} className="block font-semibold truncate hover:text-[var(--tungsten)]">{m.name}</Link>
+                      <Link to={`/person/${m.personId}`} className="block font-semibold truncate group-hover:text-[var(--tungsten)] after:absolute after:inset-0 after:content-['']">{m.name}</Link>
                       {m.character && <span className="block text-[13.5px] text-[var(--dust)] truncate">{m.character}</span>}
                     </span>
                   </li>
@@ -240,21 +280,71 @@ export function MoviePage() {
               <button className="btn btn-quiet mt-6 !h-10" onClick={() => setCastAll((v) => !v)}>{castAll ? 'Show fewer' : `Show all ${cast.length}`}</button>
             )}
             <dl className="mt-6 border-t border-[var(--line-lo)]">
-              <CreditRow label={film.directors && film.directors.length > 1 ? 'Directors' : 'Director'} names={film.directors} />
-              <CreditRow label={film.writers && film.writers.length > 1 ? 'Writers' : 'Writer'} names={film.writers} />
+              {['director', 'writer', 'composer', 'cinematographer'].map((r) => <CreditRow key={r} role={r} crew={crew} />)}
             </dl>
           </section>
 
           <section id="watch" className="pt-14">
             <h2 className="section-title mb-5">Where to watch</h2>
-            <div className="rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] p-6 flex flex-col sm:flex-row sm:items-center gap-5">
-              <div className="flex-1">
-                <p className="font-semibold text-[16px]">We haven't verified streaming for this film in {prefs.market} yet</p>
-                <p className="text-[14px] text-[var(--dust)] mt-1">Check current options on JustWatch, or change your country in the header.</p>
+            {offers.length > 0 ? (
+              <div className="rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] p-5 sm:p-6">
+                <div className="grid gap-6">
+                  {OFFER_GROUPS.map(({ type, label }) => {
+                    const group = offers.filter((o) => o.t === type)
+                    if (!group.length) return null
+                    return (
+                      <div key={type}>
+                        <h3 className="text-[13px] font-semibold text-[var(--dust)] mb-2.5">{label}</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
+                          {group.map((o) => <OfferChip key={o.p + o.t} offer={o} />)}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+                <p className="mt-6 text-[12.5px] text-[var(--dust)]">
+                  Offers in {MARKET_NAME[prefs.market] ?? prefs.market}, data by JustWatch via TMDB. Catalogues change, so check the provider before you pay.{' '}
+                  <a href={jw} target="_blank" rel="noopener noreferrer" className="text-[var(--tungsten)] hover:underline underline-offset-4">See it on JustWatch</a>
+                </p>
               </div>
-              <a href={jw} target="_blank" rel="noopener noreferrer" className="btn btn-primary shrink-0">Check on JustWatch <ExternalLink size={16} /></a>
-            </div>
+            ) : (
+              <div className="rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] p-6 flex flex-col sm:flex-row sm:items-center gap-5">
+                <div className="flex-1">
+                  <p className="font-semibold text-[16px]">No streaming, rental or purchase offers found in {MARKET_NAME[prefs.market] ?? prefs.market}</p>
+                  {elsewhere.length > 0 ? (
+                    <p className="text-[14px] text-[var(--dust)] mt-2 flex flex-wrap items-center gap-2">
+                      Available in
+                      {elsewhere.map((m) => (
+                        <button key={m} className="chip !h-7 !text-[12.5px]" onClick={() => setPrefs({ market: m })}>{MARKET_NAME[m] ?? m}</button>
+                      ))}
+                    </p>
+                  ) : (
+                    <p className="text-[14px] text-[var(--dust)] mt-1">JustWatch may have newer listings, or try another country in the header.</p>
+                  )}
+                </div>
+                <a href={jw} target="_blank" rel="noopener noreferrer" className="btn btn-ghost shrink-0">Check on JustWatch <ExternalLink size={16} /></a>
+              </div>
+            )}
           </section>
+
+          {seriesFilms.length > 0 && series && (
+            <section id="series" className="pt-14">
+              <div className="flex items-end justify-between gap-4 mb-6">
+                <h2 className="section-title">Part of the {seriesName(series.name).replace(/^the\s+/i, '')} series</h2>
+                <Link to={`/collection/${series.id}`} className="text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4 shrink-0">All {seriesFilms.length} films</Link>
+              </div>
+              <Rail itemWidth="clamp(130px, 38vw, 160px)" label={`${seriesName(series.name)} films`}>
+                {seriesFilms.map((f, i) => (
+                  <div key={f.id} role="listitem" className={f.id === film.id ? 'series-current' : ''}>
+                    <p className="text-[12.5px] font-semibold mb-2 tabular text-[var(--dust)]">
+                      {f.id === film.id ? <span className="text-[var(--tungsten)]">This film</span> : `Part ${i + 1}`}
+                    </p>
+                    <PosterCard item={f} role="presentation" />
+                  </div>
+                ))}
+              </Rail>
+            </section>
+          )}
         </div>
 
         <aside id="details" className="pt-12 lg:pt-12">

@@ -14,6 +14,7 @@ const CHARTS = [
   { label: 'Most voted', href: '/discover?sort=popular' },
   { label: 'Newest releases', href: '/discover?sort=newest' },
   { label: 'Highest rated', href: '/discover?sort=rating' },
+  { label: 'Film series', href: '/collections' },
   { label: 'Your watchlist', href: '/watchlist' },
 ]
 
