@@ -8,7 +8,7 @@ export interface DocumentMetaOptions {
   jsonLd?: Record<string, unknown> | null
 }
 
-const SITE_NAME = 'MOVI'
+const SITE_NAME = 'MOVI.GURU'
 const DEFAULT_DESC =
   'A global registry of movies and audiovisual content. Search any movie, discover where to stream it across 6 markets.'
 const DEFAULT_IMAGE =

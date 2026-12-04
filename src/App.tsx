@@ -1,34 +1,29 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
-import { Skeleton } from '@/components/ui/Skeleton'
+import { Logo } from '@/components/layout/Logo'
+import { PosterCardSkeleton } from '@/components/content/PosterCard'
 import { loadSearchIndex, loadMarkets } from '@/services/dataLoader'
 import { initSearchEngine } from '@/services/searchEngine'
+import { useThemeSync } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
 
 const HomePage = lazy(() => import('@/pages/Home').then((m) => ({ default: m.HomePage })))
-const SearchPage = lazy(() => import('@/pages/Search').then((m) => ({ default: m.SearchPage })))
+const BrowsePage = lazy(() => import('@/pages/Browse').then((m) => ({ default: m.BrowsePage })))
+const TopPage = lazy(() => import('@/pages/Top').then((m) => ({ default: m.TopPage })))
 const MoviePage = lazy(() => import('@/pages/Movie').then((m) => ({ default: m.MoviePage })))
-const DiscoverPage = lazy(() => import('@/pages/Discover').then((m) => ({ default: m.DiscoverPage })))
-const DevelopersPage = lazy(() => import('@/pages/Developers').then((m) => ({ default: m.DevelopersPage })))
-const CollectionPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionPage })))
+const WatchlistPage = lazy(() => import('@/pages/Watchlist').then((m) => ({ default: m.WatchlistPage })))
 const PersonPage = lazy(() => import('@/pages/Person').then((m) => ({ default: m.PersonPage })))
+const CollectionPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionPage })))
+const DevelopersPage = lazy(() => import('@/pages/Developers').then((m) => ({ default: m.DevelopersPage })))
 
 function PageLoader() {
   return (
-    <main className="pt-20 min-h-screen">
-      <div className="container py-8 space-y-4">
-        <Skeleton className="h-8 w-1/3" />
-        <Skeleton className="h-4 w-2/3" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i}>
-              <Skeleton className="w-full aspect-[2/3] rounded-[var(--radius-lg)]" />
-              <Skeleton className="h-4 mt-2 w-3/4 rounded" />
-            </div>
-          ))}
-        </div>
+    <main className="pt-[calc(var(--header-h)+32px)] shell min-h-screen">
+      <div className="skeleton h-14 w-1/3" />
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4 mt-10">
+        {Array.from({ length: 12 }).map((_, i) => <PosterCardSkeleton key={i} />)}
       </div>
     </main>
   )
@@ -36,50 +31,42 @@ function PageLoader() {
 
 function NotFoundPage() {
   return (
-    <main className="pt-20 min-h-screen flex items-center justify-center">
-      <div className="text-center px-4">
-        <p className="text-6xl font-bold text-[var(--accent)] mb-4">404</p>
-        <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Page not found</h1>
-        <p className="text-[var(--text-muted)] mb-6">This page doesn't exist in the registry.</p>
-        <a href="/" className="text-[var(--accent)] hover:underline">← Back to home</a>
-      </div>
+    <main className="pt-40 pb-20 min-h-[70vh] shell text-center">
+      <p className="font-display font-black text-[clamp(6rem,18vw,12rem)] leading-none text-[var(--tungsten)]">404</p>
+      <p className="font-display font-extrabold text-3xl mt-2">This reel is missing</p>
+      <p className="text-[var(--dust)] mt-2">The page you're after doesn't exist or has moved.</p>
+      <Link to="/" className="btn btn-primary mt-8">Go to the home page</Link>
     </main>
   )
 }
 
 function ScrollToTop() {
   const { pathname } = useLocation()
-  useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [pathname])
   return null
 }
 
 function AppShell() {
   const [markets, setMarkets] = useState<Market[]>([])
   const [ready, setReady] = useState(false)
+  useThemeSync()
 
   useEffect(() => {
-    Promise.all([loadSearchIndex(), loadMarkets()])
-      .then(([index, mks]) => {
-        initSearchEngine(index)
-        setMarkets(mks)
-        setReady(true)
-      })
-      .catch((e) => {
-        console.error('Failed to initialize data:', e)
-        initSearchEngine([])
-        setReady(true)
-      })
+    Promise.all([loadSearchIndex(), loadMarkets().catch(() => [] as Market[])])
+      .then(([index, mks]) => { initSearchEngine(index); setMarkets(mks) })
+      .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]) })
+      .finally(() => setReady(true))
   }, [])
 
   if (!ready) {
     return (
-      <div className="fixed inset-0 flex items-center justify-center bg-[var(--bg-base)]">
-        <div className="text-center">
-          <div className="w-10 h-10 rounded-[10px] bg-[var(--accent)] flex items-center justify-center
-            mx-auto mb-4 animate-pulse">
-            <span className="text-[#080c14] font-bold text-lg">M</span>
+      <div className="fixed inset-0 grid place-items-center bg-[var(--velvet)]">
+        <div className="text-center page-enter">
+          <Logo />
+          <div className="mt-6 mx-auto w-40 h-[3px] rounded-full bg-[var(--seat)] overflow-hidden">
+            <div className="h-full w-1/3 bg-[var(--tungsten)] rounded-full" style={{ animation: 'loader 1.1s var(--ease-io) infinite' }} />
           </div>
-          <p className="text-[var(--text-muted)] text-sm">Loading MOVI...</p>
+          <p className="mt-4 text-[13px] text-[var(--dust)]">Loading 50,000 films</p>
         </div>
       </div>
     )
@@ -87,20 +74,25 @@ function AppShell() {
 
   return (
     <>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] btn btn-primary">Skip to content</a>
       <ScrollToTop />
       <Header markets={markets} />
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/discover" element={<DiscoverPage />} />
-          <Route path="/movie/:id" element={<MoviePage />} />
-          <Route path="/collection/:id" element={<CollectionPage />} />
-          <Route path="/person/:id" element={<PersonPage />} />
-          <Route path="/developers" element={<DevelopersPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-      </Suspense>
+      <div id="main">
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/discover" element={<BrowsePage />} />
+            <Route path="/search" element={<BrowsePage />} />
+            <Route path="/top" element={<TopPage />} />
+            <Route path="/movie/:id" element={<MoviePage />} />
+            <Route path="/watchlist" element={<WatchlistPage />} />
+            <Route path="/person/:id" element={<PersonPage />} />
+            <Route path="/collection/:id" element={<CollectionPage />} />
+            <Route path="/developers" element={<DevelopersPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </div>
       <Footer />
     </>
   )

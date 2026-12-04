@@ -90,7 +90,7 @@ export function DevelopersPage() {
 
   return (
     <main className="pt-20 pb-16 min-h-screen">
-      <div className="container">
+      <div className="shell">
         {/* Header */}
         <div className="py-10 max-w-2xl">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full mb-4

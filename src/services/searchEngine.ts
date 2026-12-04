@@ -46,8 +46,8 @@ interface ParsedQuery {
 const GENRE_MAP: Record<string, string> = {
   action: 'Action', drama: 'Drama', comedy: 'Comedy', horror: 'Horror',
   romance: 'Romance', thriller: 'Thriller', documentary: 'Documentary',
-  animation: 'Animation', anime: 'Animation', scifi: 'Science Fiction',
-  'sci-fi': 'Science Fiction', 'science fiction': 'Science Fiction',
+  animation: 'Animation', anime: 'Animation', scifi: 'Sci-Fi',
+  'sci-fi': 'Sci-Fi', 'science fiction': 'Sci-Fi',
   adventure: 'Adventure', fantasy: 'Fantasy', biography: 'Biography',
   biopic: 'Biography', sport: 'Sport', sports: 'Sport', history: 'History',
   crime: 'Crime', mystery: 'Mystery', family: 'Family',
@@ -183,25 +183,8 @@ export function search(
   return results.slice(0, 30)
 }
 
-export function getTopContent(limit = 12): SearchIndexEntry[] {
-  return [...indexData]
-    .filter((e) => e.type === 'content')
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-    .slice(0, limit)
-}
-
-export function getFeaturedContent(limit = 5): SearchIndexEntry[] {
-  return [...indexData]
-    .filter((e) => e.type === 'content')
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, limit)
-}
-
-export function getByGenre(genre: string, limit = 8): SearchIndexEntry[] {
-  return [...indexData]
-    .filter((e) => e.type === 'content' && e.genres?.includes(genre))
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
-    .slice(0, limit)
+export function getAllContent(): SearchIndexEntry[] {
+  return indexData
 }
 
 export function getSuggestions(query: string): SearchIndexEntry[] {

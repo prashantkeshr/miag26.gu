@@ -1,0 +1,189 @@
+import type { Content, SearchIndexEntry } from '@/types'
+import { getAllContent, search } from '@/services/searchEngine'
+
+export type SortKey = 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
+
+export const SORTS: { id: SortKey; label: string }[] = [
+  { id: 'popular', label: 'Most voted' },
+  { id: 'top', label: 'Top ranked' },
+  { id: 'rating', label: 'Highest rating' },
+  { id: 'newest', label: 'Newest' },
+  { id: 'oldest', label: 'Oldest' },
+  { id: 'title', label: 'A to Z' },
+]
+
+export interface Decade { id: string; label: string; from: number; to: number }
+
+export const DECADES: Decade[] = [
+  { id: '2020s', label: '2020s', from: 2020, to: 2029 },
+  { id: '2010s', label: '2010s', from: 2010, to: 2019 },
+  { id: '2000s', label: '2000s', from: 2000, to: 2009 },
+  { id: '1990s', label: '1990s', from: 1990, to: 1999 },
+  { id: '1980s', label: '1980s', from: 1980, to: 1989 },
+  { id: '1970s', label: '1970s', from: 1970, to: 1979 },
+  { id: '1960s', label: '1960s', from: 1960, to: 1969 },
+  { id: 'golden', label: 'Before 1960', from: 0, to: 1959 },
+]
+
+export interface Mood {
+  id: string
+  label: string
+  blurb: string
+  match: (g: Set<string>) => boolean
+}
+
+const has = (g: Set<string>, ...names: string[]) => names.some((n) => g.has(n))
+
+export const MOODS: Mood[] = [
+  { id: 'edge', label: 'Edge of your seat', blurb: 'Thrillers with a crime or mystery at the centre',
+    match: (g) => g.has('Thriller') && has(g, 'Crime', 'Mystery') },
+  { id: 'mind', label: 'Mind-bending', blurb: 'Science fiction that plays with reality',
+    match: (g) => g.has('Sci-Fi') && has(g, 'Mystery', 'Thriller', 'Drama') },
+  { id: 'feelgood', label: 'Feel-good', blurb: 'Comedies with heart, romance or music',
+    match: (g) => g.has('Comedy') && has(g, 'Romance', 'Family', 'Music', 'Musical') && !g.has('Horror') },
+  { id: 'epic', label: 'Epic journeys', blurb: 'Adventures across fantasy worlds and history',
+    match: (g) => g.has('Adventure') && has(g, 'Fantasy', 'History', 'War') },
+  { id: 'true', label: 'True stories', blurb: 'Biographies, history and documentary',
+    match: (g) => has(g, 'Biography', 'Documentary') },
+  { id: 'dark', label: 'After dark', blurb: 'Horror, from slow dread to full scares',
+    match: (g) => g.has('Horror') },
+  { id: 'love', label: 'Love stories', blurb: 'Romantic dramas worth the tissues',
+    match: (g) => g.has('Romance') && g.has('Drama') },
+  { id: 'animated', label: 'Animated worlds', blurb: 'Animation for every age',
+    match: (g) => g.has('Animation') },
+]
+
+export const GENRE_ORDER = [
+  'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama',
+  'Family', 'Fantasy', 'Film-Noir', 'History', 'Horror', 'Music', 'Musical', 'Mystery',
+  'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western',
+]
+
+export const GENRE_LABEL: Record<string, string> = { 'Sci-Fi': 'Science fiction', 'Film-Noir': 'Film noir' }
+export const genreLabel = (g: string) => GENRE_LABEL[g] ?? g
+
+const votes = (e: SearchIndexEntry) => e.popularity ?? 0
+const rating = (e: SearchIndexEntry) => e.rating ?? 0
+
+let meanRating = 0
+function mean() {
+  if (meanRating) return meanRating
+  const all = getAllContent()
+  meanRating = all.reduce((s, e) => s + rating(e), 0) / Math.max(1, all.length)
+  return meanRating
+}
+
+/** IMDb-style Bayesian weighted rating: pulls low-vote titles toward the catalogue mean. */
+export function weighted(e: SearchIndexEntry, m = 25000) {
+  const v = votes(e)
+  return (v / (v + m)) * rating(e) + (m / (v + m)) * mean()
+}
+
+const memo = new Map<string, SearchIndexEntry[]>()
+function cached(key: string, build: () => SearchIndexEntry[]) {
+  if (!memo.has(key)) memo.set(key, build())
+  return memo.get(key)!
+}
+
+export interface BrowseFilter {
+  q?: string
+  genres?: string[]
+  decade?: string
+  mood?: string
+  minRating?: number
+  sort?: SortKey
+}
+
+export function browse(f: BrowseFilter): SearchIndexEntry[] {
+  const key = JSON.stringify(f)
+  return cached(key, () => {
+    let pool = f.q?.trim() ? search(f.q).map((r) => r.item) : getAllContent()
+    const decade = DECADES.find((d) => d.id === f.decade)
+    const mood = MOODS.find((m) => m.id === f.mood)
+    pool = pool.filter((e) => {
+      if (e.type !== 'content') return false
+      const g = new Set(e.genres ?? [])
+      if (f.genres?.length && !f.genres.every((x) => g.has(x))) return false
+      if (decade && !(e.year && e.year >= decade.from && e.year <= decade.to)) return false
+      if (mood && !mood.match(g)) return false
+      if (f.minRating && rating(e) < f.minRating) return false
+      return true
+    })
+    const sort = f.sort ?? (f.q ? undefined : 'popular')
+    if (!sort) return pool
+    const m = f.genres?.length || decade || mood ? 8000 : 25000
+    const sorters: Record<SortKey, (a: SearchIndexEntry, b: SearchIndexEntry) => number> = {
+      popular: (a, b) => votes(b) - votes(a),
+      top: (a, b) => weighted(b, m) - weighted(a, m),
+      rating: (a, b) => rating(b) - rating(a) || votes(b) - votes(a),
+      newest: (a, b) => (b.year ?? 0) - (a.year ?? 0) || votes(b) - votes(a),
+      oldest: (a, b) => (a.year ?? 9999) - (b.year ?? 9999) || votes(b) - votes(a),
+      title: (a, b) => a.title.localeCompare(b.title),
+    }
+    return [...pool].sort(sorters[sort])
+  })
+}
+
+export const topRanked = (limit = 250) => browse({ sort: 'top' }).slice(0, limit)
+export const mostVoted = (limit = 20) => browse({ sort: 'popular' }).slice(0, limit)
+
+export function newReleases(limit = 20) {
+  return cached(`new:${limit}`, () => {
+    const latest = Math.max(...getAllContent().map((e) => e.year ?? 0))
+    return getAllContent()
+      .filter((e) => (e.year ?? 0) >= latest - 1 && votes(e) > 2000 && rating(e) >= 6.5)
+      .sort((a, b) => votes(b) - votes(a))
+      .slice(0, limit)
+  })
+}
+
+export function hiddenGems(limit = 20) {
+  return cached(`gems:${limit}`, () =>
+    getAllContent()
+      .filter((e) => rating(e) >= 7.6 && votes(e) >= 10000 && votes(e) <= 40000 && e.posterPath)
+      .sort((a, b) => rating(b) - rating(a) || votes(b) - votes(a))
+      .slice(0, limit))
+}
+
+export function genreCounts(): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const e of getAllContent()) for (const g of e.genres ?? []) counts[g] = (counts[g] ?? 0) + 1
+  return counts
+}
+
+export function postersFor(f: BrowseFilter, n = 3) {
+  return browse({ ...f, sort: 'popular' }).filter((e) => e.posterPath).slice(0, n)
+}
+
+export function related(content: Content, limit = 16): SearchIndexEntry[] {
+  const mine = new Set(content.genres)
+  const scored: { e: SearchIndexEntry; s: number }[] = []
+  for (const e of getAllContent()) {
+    if (e.id === content.id || !e.posterPath) continue
+    const shared = (e.genres ?? []).filter((g) => mine.has(g)).length
+    if (!shared) continue
+    const exact = shared === mine.size && (e.genres?.length ?? 0) === mine.size ? 1.5 : 0
+    const era = content.year && e.year ? Math.max(0, 1 - Math.abs(content.year - e.year) / 30) : 0
+    scored.push({ e, s: shared * 2 + exact + era + rating(e) * 0.4 + Math.log10(votes(e) + 1) * 0.6 })
+  }
+  return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.e)
+}
+
+export function byIds(ids: string[]) {
+  const map = new Map(getAllContent().map((e) => [e.id, e]))
+  return ids.map((id) => map.get(id)).filter((e): e is SearchIndexEntry => !!e)
+}
+
+export function formatVotes(n?: number) {
+  if (!n) return ''
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 1_000) return `${Math.round(n / 1_000)}K`
+  return String(n)
+}
+
+export function formatRuntime(min?: number) {
+  if (!min) return ''
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return h ? `${h}h ${m}m` : `${m}m`
+}

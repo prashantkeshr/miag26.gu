@@ -1,552 +1,297 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import {
-  Play, Bookmark, BookmarkCheck, Heart, HeartOff, Share2,
-  Globe, Clock, Star, Calendar, ChevronRight, ExternalLink,
-  Info, Film
-} from 'lucide-react'
-import type { Content, AvailabilityEntry } from '@/types'
-import { loadContent, loadAvailability, getAvailabilityForContent, loadCollectionIndex } from '@/services/dataLoader'
-import { getTopContent, resolvePersonName } from '@/services/searchEngine'
-import { getRelatedContent, getContentCollections } from '@/services/intelligenceEngine'
-import type { CollectionData, CollectionSummary } from '@/services/intelligenceEngine'
-import { WhereToWatch } from '@/components/availability/WhereToWatch'
-import { ContentRow } from '@/components/content/ContentRow'
-import { Modal } from '@/components/ui/Modal'
-import { Badge } from '@/components/ui/Badge'
-import { StarRating } from '@/components/ui/StarRating'
-import { Skeleton } from '@/components/ui/Skeleton'
+import { Play, Plus, Check, ExternalLink, Heart } from 'lucide-react'
+import type { Content } from '@/types'
+import { loadContent } from '@/services/dataLoader'
+import { related, formatRuntime, formatVotes, genreLabel } from '@/services/catalog'
+import { Rail } from '@/components/content/Rail'
+import { PosterCard } from '@/components/content/PosterCard'
+import { Poster } from '@/components/ui/Poster'
+import { TrailerModal } from '@/components/ui/Modal'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
-const LANG_NAMES: Record<string, string> = {
-  en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil',
-  ml: 'Malayalam', kn: 'Kannada', ja: 'Japanese', ko: 'Korean',
-  fr: 'French', de: 'German', es: 'Spanish', bn: 'Bengali', mr: 'Marathi',
+const LANG: Record<string, string> = {
+  en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali',
+  mr: 'Marathi', ja: 'Japanese', ko: 'Korean', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian',
+  pt: 'Portuguese', ru: 'Russian', zh: 'Chinese', cn: 'Cantonese', sv: 'Swedish', da: 'Danish', fa: 'Persian',
+}
+const JUSTWATCH: Record<string, string> = { IN: 'in', US: 'us', GB: 'uk', JP: 'jp', KR: 'kr', AU: 'au' }
+const SECTIONS = [
+  { id: 'story', label: 'Storyline' },
+  { id: 'cast', label: 'Cast & crew' },
+  { id: 'watch', label: 'Where to watch' },
+  { id: 'details', label: 'Details' },
+  { id: 'more', label: 'More like this' },
+]
+
+const SECTION_IDS = SECTIONS.map((s) => s.id)
+
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+
+function CreditRow({ label, names }: { label: string; names?: string[] | null }) {
+  if (!names?.length) return null
+  return (
+    <div className="flex gap-6 py-3.5 border-b border-[var(--line-lo)]">
+      <dt className="w-28 shrink-0 font-semibold">{label}</dt>
+      <dd className="flex flex-wrap gap-x-4 gap-y-1">
+        {names.map((n) => (
+          <Link key={n} to={`/search?q=${encodeURIComponent(n)}`} className="text-[var(--tungsten)] hover:underline underline-offset-4">{n}</Link>
+        ))}
+      </dd>
+    </div>
+  )
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  movie: 'Movie', animation: 'Animation', documentary: 'Documentary',
-  short_film: 'Short Film', anime_film: 'Anime Film', tv_movie: 'TV Movie',
-  concert_film: 'Concert Film', special: 'Special', anthology: 'Anthology',
+function useActiveSection(ids: string[], ready: unknown) {
+  const [active, setActive] = useState(ids[0])
+  useEffect(() => {
+    const els = ids.map((id) => document.getElementById(id)).filter(Boolean) as HTMLElement[]
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+        if (hit) setActive(hit.target.id)
+      },
+      { rootMargin: '-30% 0px -60% 0px' },
+    )
+    els.forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [ids, ready])
+  return active
 }
 
 export function MoviePage() {
   const { id } = useParams<{ id: string }>()
-  const [content, setContent] = useState<Content | null>(null)
-  const [availability, setAvailability] = useState<AvailabilityEntry[]>([])
-  const [collections, setCollections] = useState<CollectionData[]>([])
-  const [loading, setLoading] = useState(true)
-  const [trailerOpen, setTrailerOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'overview' | 'availability' | 'cast' | 'details'>('overview')
-  const [imgBdError, setImgBdError] = useState(false)
+  const [film, setFilm] = useState<Content | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
+  const [trailer, setTrailer] = useState<string | null>(null)
+  const [castAll, setCastAll] = useState(false)
   const { prefs, toggleWatchlist, toggleFavorite, addRecentlyViewed } = usePreferences()
-
-  const inWatchlist = prefs.watchlist.includes(id ?? '')
-  const isFavorite = prefs.favorites.includes(id ?? '')
-
-  const allContent = getTopContent(20)
-  const related = content
-    ? getRelatedContent(content, allContent, collections, 8)
-    : allContent.filter((i) => i.id !== id).slice(0, 8)
+  const active = useActiveSection(SECTION_IDS, film)
 
   useEffect(() => {
     if (!id) return
-    setLoading(true)
-    setContent(null)
-    setAvailability([])
-    setImgBdError(false)
-    setActiveTab('overview')
+    let alive = true
+    setState('loading')
+    setCastAll(false)
+    loadContent(id)
+      .then((c) => { if (alive) { setFilm(c); setState('ready'); addRecentlyViewed(c.id) } })
+      .catch(() => { if (alive) setState('missing') })
+    return () => { alive = false }
+  }, [id, addRecentlyViewed])
 
-    Promise.all([
-      loadContent(id),
-      loadAvailability(prefs.market),
-      loadCollectionIndex(),
-    ])
-      .then(([c, avail, colIndex]) => {
-        setContent(c)
-        setAvailability(getAvailabilityForContent(avail, id))
-        addRecentlyViewed(id)
-        // Fetch full collection data to enable intelligent related content
-        Promise.all(
-          (colIndex as unknown as CollectionData[])
-            .filter((col) => col.parts?.some((p) => p.contentId === id))
-            .map((col) =>
-              fetch(`/data/v1/collections/${col.id}.json`).then((r) => r.json() as Promise<CollectionData>)
-            )
-        ).then(setCollections).catch(() => {})
-      })
-      .catch((e) => console.error('Failed to load content:', e))
-      .finally(() => setLoading(false))
-  }, [id, prefs.market])
-
-  const imdbUrl = content?.externalIds?.find((e) => e.source === 'imdb')?.url
-  const trailer = content?.trailers?.[0]
-  const primaryRating = content?.ratings?.[0]
-  const contentCollections = content ? getContentCollections(content.id, collections) : []
+  const more = useMemo(() => (film ? related(film, 18) : []), [film])
+  const imdb = film?.ratings?.find((r) => r.source === 'IMDb')
+  const tmdb = film?.ratings?.find((r) => r.source === 'TMDB')
+  const imdbUrl = film?.externalIds?.find((e) => e.source === 'imdb')?.url
+  const trailerKey = film?.trailers?.find((t) => t.site === 'youtube')?.key
 
   useDocumentMeta({
-    title: content ? `${content.title} (${content.year})` : 'Loading…',
-    description: content?.overview ?? undefined,
-    image: content?.posterPath ?? undefined,
+    title: film ? `${film.title} (${film.year})` : 'Loading',
+    description: film?.overview,
+    image: film?.posterPath,
     type: 'video.movie',
-    jsonLd: content
-      ? {
-          '@context': 'https://schema.org',
-          '@type': 'Movie',
-          name: content.title,
-          description: content.overview,
-          datePublished: String(content.year),
-          url: `https://movi.dhurta.org/movie/${content.id}`,
-          image: content.posterPath ?? undefined,
-          ...(primaryRating && {
-            aggregateRating: {
-              '@type': 'AggregateRating',
-              ratingValue: primaryRating.value,
-              bestRating: primaryRating.scale ?? 10,
-            },
-          }),
-          ...(content.directors?.length && {
-            director: content.directors.map((d) => ({
-              '@type': 'Person',
-              name: resolvePersonName(d),
-            })),
-          }),
-          genre: content.genres,
-        }
-      : null,
+    jsonLd: film ? {
+      '@context': 'https://schema.org', '@type': 'Movie', name: film.title, description: film.overview,
+      datePublished: String(film.year), image: film.posterPath, genre: film.genres,
+      ...(imdb && { aggregateRating: { '@type': 'AggregateRating', ratingValue: imdb.value, bestRating: 10, ratingCount: imdb.count } }),
+      ...(film.directors?.length && { director: film.directors.map((name) => ({ '@type': 'Person', name })) }),
+    } : null,
   })
 
-  if (loading) {
+  if (state === 'loading' || (state === 'ready' && film?.id !== id)) {
     return (
-      <main className="pt-14 sm:pt-16 min-h-screen">
-        <Skeleton className="w-full h-[50vh]" style={{ borderRadius: 0 }} />
-        <div className="container py-8">
-          <div className="flex gap-6">
-            <Skeleton className="w-32 h-48 rounded-[var(--radius-lg)] flex-shrink-0 hidden sm:block" />
-            <div className="flex-1 space-y-3">
-              <Skeleton className="h-8 w-2/3" />
-              <Skeleton className="h-5 w-1/2" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-5/6" />
-            </div>
-          </div>
+      <main className="min-h-screen">
+        <div className="skeleton h-[70vh] !rounded-none" />
+        <div className="shell -mt-40 relative flex gap-8">
+          <div className="skeleton w-[220px] aspect-[2/3] hidden md:block" />
+          <div className="flex-1 space-y-4 pt-10"><div className="skeleton h-16 w-2/3" /><div className="skeleton h-5 w-1/3" /><div className="skeleton h-20 w-full max-w-xl" /></div>
         </div>
       </main>
     )
   }
 
-  if (!content) {
+  if (state === 'missing' || !film) {
     return (
-      <main className="pt-20 min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <Film size={40} className="mx-auto mb-4 text-[var(--text-muted)]" />
-          <h1 className="text-xl font-semibold text-[var(--text-primary)] mb-2">Content not found</h1>
-          <p className="text-[var(--text-muted)] mb-4">This record doesn't exist in the registry.</p>
-          <Link to="/" className="text-[var(--accent)] hover:underline text-sm">← Back to home</Link>
-        </div>
+      <main className="pt-40 pb-20 min-h-screen shell text-center">
+        <p className="font-display font-black text-5xl">This film isn't in the catalogue</p>
+        <p className="text-[var(--dust)] mt-3">The link may be out of date. Search for the title instead.</p>
+        <Link to="/discover" className="btn btn-primary mt-8">Browse all films</Link>
       </main>
     )
   }
 
-  const TABS = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'availability', label: `Where to Watch${availability.length > 0 ? ` (${availability.length})` : ''}` },
-    { id: 'cast', label: 'Cast & Crew' },
-    { id: 'details', label: 'Details' },
-  ]
+  const inList = prefs.watchlist.includes(film.id)
+  const fav = prefs.favorites.includes(film.id)
+  const cast = film.cast ?? []
+  const shownCast = castAll ? cast : cast.slice(0, 12)
+  const jw = `https://www.justwatch.com/${JUSTWATCH[prefs.market] ?? 'us'}/search?q=${encodeURIComponent(film.title)}`
 
   return (
-    <main className="min-h-screen">
-      {/* ── Hero backdrop ── */}
-      <section className="relative h-[55vh] min-h-[360px] sm:h-[65vh] overflow-hidden">
-        {!imgBdError && content.backdropPath ? (
-          <img
-            src={content.backdropPath}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover"
-            onError={() => setImgBdError(true)}
-            aria-hidden
-          />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[var(--bg-surface)] to-[var(--bg-card)]" />
+    <main className="page-enter">
+      {/* ── Hero ── */}
+      <section className="relative min-h-[78vh] flex items-end overflow-hidden bg-black text-[#F4EFE6]">
+        {film.backdropPath && (
+          <img src={film.backdropPath.replace('/original/', '/w1280/')} alt="" aria-hidden
+            className="absolute inset-0 w-full h-full object-cover object-[center_25%]" style={{ animation: 'kenburns 14s var(--ease-out) both' }} />
         )}
-        <div className="absolute inset-0"
-          style={{ background: 'linear-gradient(180deg, rgba(9,13,24,0.3) 0%, rgba(9,13,24,0.6) 50%, #090d18 100%)' }}
-        />
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.9)_0%,rgba(0,0,0,0.55)_45%,rgba(0,0,0,0.2)_100%)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--velvet)_0%,transparent_45%)]" />
 
-        {/* Actions row at top */}
-        <div className="absolute top-16 sm:top-20 left-0 right-0 z-10">
-          <div className="container flex items-center gap-2">
-            <Link
-              to="/"
-              className="text-xs text-white/60 hover:text-white/90 transition-colors"
-            >
-              Home
-            </Link>
-            <ChevronRight size={12} className="text-white/40" />
-            <Link
-              to="/search"
-              className="text-xs text-white/60 hover:text-white/90 transition-colors"
-            >
-              Movies
-            </Link>
-            <ChevronRight size={12} className="text-white/40" />
-            <span className="text-xs text-white/60 truncate max-w-[200px]">{content.title}</span>
+        <div className="shell relative pt-32 pb-12 flex flex-col md:flex-row gap-8 md:gap-12 items-start md:items-end">
+          <div className="w-[150px] md:w-[240px] shrink-0 aspect-[2/3] rounded-[var(--r-poster)] overflow-hidden shadow-[0_30px_60px_-10px_rgba(0,0,0,0.8)] relative swap-enter">
+            <Poster src={film.posterPath} title={film.title} className="w-full h-full object-cover" eager />
+          </div>
+
+          <div className="flex-1 min-w-0 swap-enter" style={{ animationDelay: '80ms' }}>
+            <h1 className="font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,6rem)] [text-wrap:balance]">{film.title}</h1>
+            {film.originalTitle && film.originalTitle !== film.title && <p className="mt-2 text-white/60">Original title: {film.originalTitle}</p>}
+            <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-white/80">
+              <span className="tabular">{film.year}</span>
+              {film.runtime ? <span>{formatRuntime(film.runtime)}</span> : null}
+              {film.languages?.[0] && <span>{LANG[film.languages[0]] ?? film.languages[0].toUpperCase()}</span>}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {film.genres.map((g) => (
+                <Link key={g} to={`/discover?genre=${encodeURIComponent(g)}`} className="h-8 px-3.5 inline-flex items-center rounded-full border border-white/25 text-[13px] font-semibold hover:bg-white hover:text-black transition-colors">{genreLabel(g)}</Link>
+              ))}
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-8 gap-y-4">
+              {imdb && (
+                <div>
+                  <p className="text-[12px] font-semibold text-white/60 mb-1">IMDb rating</p>
+                  <p className="flex items-baseline gap-2">
+                    <span className="text-[var(--tungsten)] text-2xl leading-none">★</span>
+                    <span className="font-display font-black text-[40px] leading-none tabular">{Number(imdb.value).toFixed(1)}</span>
+                    <span className="text-white/60">/10</span>
+                  </p>
+                  <p className="text-[12.5px] text-white/60 mt-1 tabular">{formatVotes(imdb.count)} votes</p>
+                </div>
+              )}
+              {tmdb && (
+                <div>
+                  <p className="text-[12px] font-semibold text-white/60 mb-1">TMDB score</p>
+                  <p className="font-display font-black text-[40px] leading-none tabular">{Math.round(Number(tmdb.value) * 10)}<span className="text-white/60 text-xl">%</span></p>
+                  <p className="text-[12.5px] text-white/60 mt-1 tabular">{formatVotes(tmdb.count)} votes</p>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-7 flex flex-wrap gap-3">
+              {trailerKey && <button className="btn btn-primary" onClick={() => setTrailer(trailerKey)}><Play size={18} className="fill-current" /> Play trailer</button>}
+              <button className="btn btn-ghost" onClick={() => toggleWatchlist(film.id)} aria-pressed={inList}>
+                {inList ? <Check size={18} /> : <Plus size={18} />} {inList ? 'In watchlist' : 'Add to watchlist'}
+              </button>
+              <button className="btn btn-ghost !px-3.5" onClick={() => toggleFavorite(film.id)} aria-pressed={fav} aria-label={fav ? 'Remove from favourites' : 'Add to favourites'}>
+                <Heart size={18} className={`transition-transform duration-300 ${fav ? 'fill-[var(--warn)] text-[var(--warn)] scale-110' : ''}`} />
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ── Main content ── */}
-      <div className="container -mt-20 relative z-10 pb-16">
-        <div className="flex flex-col sm:flex-row gap-6 sm:gap-8">
-          {/* Poster */}
-          <div className="flex-shrink-0 w-32 sm:w-40 md:w-48 mx-auto sm:mx-0">
-            <div className="rounded-[var(--radius-xl)] overflow-hidden shadow-[var(--shadow-xl)]
-              border border-[var(--border)]" style={{ aspectRatio: '2/3' }}>
-              {content.posterPath ? (
-                <img
-                  src={content.posterPath}
-                  alt={`${content.title} poster`}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full bg-[var(--bg-card)] flex items-center justify-center">
-                  <Film size={32} className="text-[var(--text-muted)]" />
-                </div>
-              )}
-            </div>
-          </div>
+      {/* ── Section nav ── */}
+      <nav className="sticky top-[var(--header-h)] z-30 bg-[var(--veil)] backdrop-blur-xl border-b border-[var(--line-lo)]" aria-label="On this page">
+        <div className="shell flex gap-1 overflow-x-auto [scrollbar-width:none]">
+          {SECTIONS.map((s) => (
+            <a key={s.id} href={`#${s.id}`}
+              className={`relative shrink-0 px-3.5 py-3.5 text-[14px] font-semibold transition-colors ${active === s.id ? 'text-[var(--light)]' : 'text-[var(--dust)] hover:text-[var(--light)]'}`}>
+              {s.label}
+              <span className={`absolute left-3.5 right-3.5 bottom-0 h-[3px] rounded-full bg-[var(--tungsten)] transition-transform duration-300 origin-left ${active === s.id ? 'scale-x-100' : 'scale-x-0'}`} />
+            </a>
+          ))}
+        </div>
+      </nav>
 
-          {/* Info */}
-          <div className="flex-1 min-w-0 pt-0 sm:pt-6">
-            {/* Type badge */}
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <Badge variant="outline" size="sm">
-                {TYPE_LABEL[content.type] ?? content.type}
-              </Badge>
-              {content.franchise && (
-                <Badge variant="muted" size="sm">Franchise</Badge>
-              )}
-              {contentCollections.map((col) => (
-                <Link
-                  key={col.id}
-                  to={`/collection/${col.id}`}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full
-                    text-[10px] font-semibold border transition-colors hover:opacity-80"
-                  style={{
-                    color: col.color ?? 'var(--accent)',
-                    borderColor: `${col.color ?? 'var(--accent)'}40`,
-                    background: `${col.color ?? 'var(--accent)'}12`,
-                  }}
-                >
-                  {col.name}
-                </Link>
-              ))}
-            </div>
-
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--text-primary)] leading-tight">
-              {content.title}
-            </h1>
-            {content.originalTitle && content.originalTitle !== content.title && (
-              <p className="text-sm text-[var(--text-muted)] mt-1">{content.originalTitle}</p>
-            )}
-            {content.tagline && (
-              <p className="text-sm italic text-[var(--text-secondary)] mt-1">"{content.tagline}"</p>
-            )}
-
-            {/* Meta row */}
-            <div className="flex flex-wrap items-center gap-3 mt-3">
-              {content.year > 0 && (
-                <span className="flex items-center gap-1 text-sm text-[var(--text-secondary)]">
-                  <Calendar size={13} /> {content.year}
-                </span>
-              )}
-              {content.runtime && (
-                <span className="flex items-center gap-1 text-sm text-[var(--text-secondary)]">
-                  <Clock size={13} /> {Math.floor(content.runtime / 60)}h {content.runtime % 60}m
-                </span>
-              )}
-              {content.rating && <StarRating rating={content.rating} />}
-              {primaryRating && (
-                <span className="text-xs text-[var(--text-muted)]">
-                  {primaryRating.source}: {primaryRating.value}
-                  {primaryRating.scale ? `/${primaryRating.scale}` : ''}
-                  {primaryRating.count ? ` (${(primaryRating.count / 1000).toFixed(0)}K)` : ''}
-                </span>
-              )}
-            </div>
-
-            {/* Genres */}
-            <div className="flex flex-wrap gap-1.5 mt-3">
-              {content.genres.map((g) => (
-                <Link
-                  key={g}
-                  to={`/search?genre=${encodeURIComponent(g)}`}
-                  className="px-2.5 py-1 rounded-full text-xs font-medium
-                    bg-[var(--bg-card)] border border-[var(--border)]
-                    text-[var(--text-secondary)] hover:border-[var(--accent)]/50
-                    hover:text-[var(--accent)] transition-colors"
-                >
-                  {g}
-                </Link>
-              ))}
-            </div>
-
-            {/* Languages */}
-            {content.languages.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 mt-3">
-                <Globe size={13} className="text-[var(--text-muted)]" />
-                {content.languages.map((l) => (
-                  <span key={l} className="text-xs text-[var(--text-muted)]">
-                    {LANG_NAMES[l] ?? l.toUpperCase()}
-                  </span>
+      <div className="shell grid lg:grid-cols-[1fr_320px] gap-x-16">
+        <div className="min-w-0">
+          <section id="story" className="pt-12">
+            <h2 className="section-title mb-5">Storyline</h2>
+            {film.tagline && <p className="font-display font-bold text-[26px] leading-tight text-[var(--tungsten)] mb-4 max-w-[40ch]">{film.tagline}</p>}
+            <p className="text-[17px] leading-[1.7] max-w-[68ch]">{film.overview || 'No plot summary yet.'}</p>
+            {film.keywords?.length ? (
+              <div className="mt-6 flex flex-wrap gap-2">
+                {film.keywords.slice(0, 14).map((k) => (
+                  <Link key={k} to={`/search?q=${encodeURIComponent(k)}`} className="chip !h-8 !text-[12.5px]">{k}</Link>
                 ))}
               </div>
+            ) : null}
+          </section>
+
+          <section id="cast" className="pt-14">
+            <h2 className="section-title mb-6">Cast & crew</h2>
+            {cast.length > 0 && (
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+                {shownCast.map((m, i) => (
+                  <li key={`${m.personId}-${i}`} className="group flex items-center gap-4 p-1.5 -m-1.5 rounded-full transition-colors hover:bg-[var(--screen)]">
+                    <span className="w-14 h-14 rounded-full grid place-items-center shrink-0 font-display font-extrabold text-xl bg-[var(--seat)] text-[var(--dust)] transition-all duration-300 group-hover:bg-[var(--tungsten)] group-hover:text-[var(--tungsten-ink)] group-hover:scale-105">
+                      {initials(m.name)}
+                    </span>
+                    <span className="min-w-0">
+                      <Link to={`/search?q=${encodeURIComponent(m.name)}`} className="block font-semibold truncate hover:text-[var(--tungsten)]">{m.name}</Link>
+                      {m.character && <span className="block text-[13.5px] text-[var(--dust)] truncate">{m.character}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             )}
+            {cast.length > 12 && (
+              <button className="btn btn-quiet mt-6 !h-10" onClick={() => setCastAll((v) => !v)}>{castAll ? 'Show fewer' : `Show all ${cast.length}`}</button>
+            )}
+            <dl className="mt-6 border-t border-[var(--line-lo)]">
+              <CreditRow label={film.directors && film.directors.length > 1 ? 'Directors' : 'Director'} names={film.directors} />
+              <CreditRow label={film.writers && film.writers.length > 1 ? 'Writers' : 'Writer'} names={film.writers} />
+            </dl>
+          </section>
 
-            {/* Actions */}
-            <div className="flex flex-wrap gap-2 mt-5">
-              {trailer && (
-                <button
-                  onClick={() => setTrailerOpen(true)}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-[var(--radius-lg)]
-                    bg-[var(--accent)] text-[#080c14] font-semibold text-sm
-                    hover:bg-[var(--accent-dim)] transition-colors shadow-sm"
-                >
-                  <Play size={15} className="fill-[#080c14]" /> Play Trailer
-                </button>
-              )}
-              <button
-                onClick={() => toggleWatchlist(content.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-[var(--radius-lg)]
-                  text-sm font-medium border transition-colors
-                  ${inWatchlist
-                    ? 'bg-[var(--accent-glow)] border-[var(--accent)]/40 text-[var(--accent)]'
-                    : 'bg-[var(--bg-card)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-              >
-                {inWatchlist
-                  ? <><BookmarkCheck size={14} /> In Watchlist</>
-                  : <><Bookmark size={14} /> Watchlist</>}
-              </button>
-              <button
-                onClick={() => toggleFavorite(content.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-[var(--radius-lg)]
-                  text-sm font-medium border transition-colors
-                  ${isFavorite
-                    ? 'bg-red-500/15 border-red-500/30 text-red-400'
-                    : 'bg-[var(--bg-card)] border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-              >
-                {isFavorite ? <><HeartOff size={14} /> Unfavorite</> : <><Heart size={14} /> Favorite</>}
-              </button>
-              {imdbUrl && (
-                <a
-                  href={imdbUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-[var(--radius-lg)]
-                    text-sm font-medium border border-[var(--border)]
-                    bg-[var(--bg-card)] text-[var(--text-secondary)]
-                    hover:text-[var(--text-primary)] transition-colors"
-                >
-                  IMDb <ExternalLink size={12} />
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* ── Tabs ── */}
-        <div className="mt-10 border-b border-[var(--border)]">
-          <div className="flex gap-0 overflow-x-auto">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                className={`px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors
-                  border-b-2 -mb-px
-                  ${activeTab === tab.id
-                    ? 'border-[var(--accent)] text-[var(--accent)]'
-                    : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-6">
-          {/* Overview */}
-          {activeTab === 'overview' && (
-            <div className="max-w-3xl space-y-6">
-              <p className="text-[var(--text-secondary)] leading-relaxed">{content.overview}</p>
-
-              {content.directors && content.directors.length > 0 && (
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide mb-2">Director</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {content.directors.map((d) => (
-                      <Link
-                        key={d}
-                        to={`/person/${d}`}
-                        className="text-sm text-[var(--text-secondary)] bg-[var(--bg-card)]
-                          px-2.5 py-1 rounded-[var(--radius)] border border-[var(--border)]
-                          hover:border-[var(--accent)]/50 hover:text-[var(--accent)] transition-colors"
-                      >
-                        {resolvePersonName(d)}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {content.productionCompanies && content.productionCompanies.length > 0 && (
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide mb-2">Production</h3>
-                  <p className="text-sm text-[var(--text-secondary)]">{content.productionCompanies.join(' · ')}</p>
-                </div>
-              )}
-
-              {content.keywords && content.keywords.length > 0 && (
-                <div>
-                  <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide mb-2">Keywords</h3>
-                  <div className="flex flex-wrap gap-1.5">
-                    {content.keywords.map((k) => (
-                      <span key={k} className="text-xs text-[var(--text-muted)] bg-[var(--bg-card)]
-                        px-2 py-0.5 rounded border border-[var(--border-light)]">{k}</span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Where to Watch */}
-          {activeTab === 'availability' && (
-            <div className="max-w-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                  Where to Watch in {prefs.market}
-                </h2>
-                <Link to="/discover" className="text-xs text-[var(--accent)] flex items-center gap-1">
-                  Change market <ChevronRight size={12} />
-                </Link>
+          <section id="watch" className="pt-14">
+            <h2 className="section-title mb-5">Where to watch</h2>
+            <div className="rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] p-6 flex flex-col sm:flex-row sm:items-center gap-5">
+              <div className="flex-1">
+                <p className="font-semibold text-[16px]">We haven't verified streaming for this film in {prefs.market} yet</p>
+                <p className="text-[14px] text-[var(--dust)] mt-1">Check current options on JustWatch, or change your country in the header.</p>
               </div>
-              <WhereToWatch availability={availability} market={prefs.market} />
+              <a href={jw} target="_blank" rel="noopener noreferrer" className="btn btn-primary shrink-0">Check on JustWatch <ExternalLink size={16} /></a>
             </div>
-          )}
-
-          {/* Cast */}
-          {activeTab === 'cast' && (
-            <div className="max-w-3xl">
-              {content.cast && content.cast.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {content.cast.map((member) => (
-                    <div
-                      key={member.personId}
-                      className="flex items-center gap-3 p-3 rounded-[var(--radius-lg)]
-                        bg-[var(--bg-card)] border border-[var(--border-light)]"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-[var(--bg-surface)]
-                        border border-[var(--border)] flex items-center justify-center
-                        text-sm font-bold text-[var(--accent)] flex-shrink-0">
-                        {member.name.split(' ').map((w) => w[0]).join('').slice(0, 2)}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-[var(--text-primary)] truncate">{member.name}</p>
-                        {member.character && (
-                          <p className="text-xs text-[var(--text-muted)] truncate">{member.character}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[var(--text-muted)] text-sm">Cast information not available.</p>
-              )}
-            </div>
-          )}
-
-          {/* Details */}
-          {activeTab === 'details' && (
-            <div className="max-w-2xl">
-              <dl className="space-y-4">
-                {[
-                  ['Type', TYPE_LABEL[content.type] ?? content.type],
-                  ['Release Year', content.year?.toString()],
-                  ['Runtime', content.runtime ? `${Math.floor(content.runtime / 60)}h ${content.runtime % 60}m` : null],
-                  ['Original Title', content.originalTitle !== content.title ? content.originalTitle : null],
-                  ['Languages', content.languages.map((l) => LANG_NAMES[l] ?? l).join(', ')],
-                  ['Countries', content.countries?.join(', ')],
-                  ['Production', content.productionCompanies?.join(', ')],
-                  content.externalIds?.find((e) => e.source === 'imdb')
-                    ? ['IMDb ID', content.externalIds.find((e) => e.source === 'imdb')!.id]
-                    : null,
-                  content.externalIds?.find((e) => e.source === 'tmdb')
-                    ? ['TMDB ID', content.externalIds.find((e) => e.source === 'tmdb')!.id]
-                    : null,
-                ].filter(Boolean).map((row) => {
-                  const [label, val] = row as [string, string]
-                  return val ? (
-                    <div key={label} className="flex gap-4 py-3 border-b border-[var(--border-light)]">
-                      <dt className="w-36 text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide
-                        flex-shrink-0 pt-0.5">{label}</dt>
-                      <dd className="text-sm text-[var(--text-secondary)] flex-1">{val}</dd>
-                    </div>
-                  ) : null
-                })}
-              </dl>
-
-              {content.sources && content.sources.length > 0 && (
-                <div className="mt-6 p-4 rounded-[var(--radius-lg)] bg-[var(--bg-card)]
-                  border border-[var(--border)] flex items-start gap-3">
-                  <Info size={14} className="text-[var(--text-muted)] mt-0.5 flex-shrink-0" />
-                  <div>
-                    <p className="text-xs font-semibold text-[var(--text-muted)] mb-1">Data Sources</p>
-                    {content.sources.map((s) => (
-                      <p key={s.id} className="text-xs text-[var(--text-muted)]">
-                        {s.name}{s.license ? ` · ${s.license}` : ''}
-                      </p>
-                    ))}
-                    {content.lastUpdated && (
-                      <p className="text-xs text-[var(--text-muted)] mt-1">
-                        Updated: {content.lastUpdated.split('T')[0]}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          </section>
         </div>
 
-        {/* Related */}
-        <div className="mt-16">
-          <ContentRow
-            title="You might also like"
-            items={related.slice(0, 8)}
-            seeAllHref="/discover"
-          />
-        </div>
+        <aside id="details" className="pt-12 lg:pt-12">
+          <h2 className="section-title mb-5">Details</h2>
+          <dl className="text-[14.5px]">
+            {[
+              ['Released', film.year ? String(film.year) : null],
+              ['Runtime', formatRuntime(film.runtime)],
+              ['Languages', film.languages?.map((l) => LANG[l] ?? l.toUpperCase()).join(', ')],
+              ['Countries', film.countries?.join(', ')],
+              ['Production', film.productionCompanies?.join(', ')],
+              ['Also known as', film.alternativeTitles?.slice(0, 3).join(', ')],
+            ].filter(([, v]) => v).map(([k, v]) => (
+              <div key={k} className="py-3 border-b border-[var(--line-lo)]">
+                <dt className="text-[12.5px] text-[var(--dust)]">{k}</dt>
+                <dd className="mt-0.5">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {imdbUrl && (
+            <a href={imdbUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4">
+              Open on IMDb <ExternalLink size={14} />
+            </a>
+          )}
+        </aside>
       </div>
 
-      {/* Trailer modal */}
-      <Modal isOpen={trailerOpen} onClose={() => setTrailerOpen(false)} size="xl">
-        {trailer && (
-          <div className="relative pt-[56.25%]">
-            <iframe
-              className="absolute inset-0 w-full h-full"
-              src={`https://www.youtube.com/embed/${trailer.key}?autoplay=1`}
-              title={trailer.name}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            />
-          </div>
-        )}
-      </Modal>
+      {more.length > 0 && (
+        <section id="more" className="shell pt-16">
+          <h2 className="section-title mb-6">More like this</h2>
+          <Rail itemWidth="clamp(140px, 42vw, 186px)" label="More like this">
+            {more.map((m) => <PosterCard key={m.id} item={m} />)}
+          </Rail>
+        </section>
+      )}
+
+      <TrailerModal videoKey={trailer} title={film.title} onClose={() => setTrailer(null)} />
     </main>
   )
 }
