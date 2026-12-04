@@ -7,6 +7,7 @@ import type {
   Market,
   PersonRecord,
   PersonBio,
+  PersonHit,
   CollectionRecord,
 } from '@/types'
 
@@ -34,8 +35,8 @@ interface CompactIndex {
   v: number
   posterPrefix: string
   genres: string[]
-  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes] */
-  rows: [number, string, number, string, number, number, number][]
+  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language] */
+  rows: [number, string, number, string, number, number, number, string?][]
 }
 
 const normalizeTitle = (t: string) =>
@@ -45,7 +46,7 @@ const normalizeTitle = (t: string) =>
 export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactIndex>(`${BASE}/search/${part}.json`)
   cache.delete(`${BASE}/search/${part}.json`)
-  return data.rows.map(([num, title, year, poster, gmask, rating, votes]) => ({
+  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language]) => ({
     id: `MOV-${String(num).padStart(8, '0')}`,
     type: 'content',
     contentType: 'movie',
@@ -56,12 +57,40 @@ export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndex
     genres: data.genres.filter((_, i) => gmask & (1 << i)),
     rating: rating || undefined,
     popularity: votes,
+    language: language || undefined,
   }))
+}
+
+/** Most-credited 20,000 people, for name search. Loaded on first use of the search box. */
+export async function loadPeopleIndex(): Promise<PersonHit[]> {
+  const data = await fetchJSON<{ rows: [string, string, string, number, string][] }>(`${BASE}/search/people.json`)
+  return data.rows.map(([id, name, photo, films, knownFor]) => ({ id, name, photo: photo || undefined, films, knownFor }))
+}
+
+/** A cheaper ad-supported plan is the same service: "Netflix Standard with Ads" → "Netflix". A free
+ *  service ("Amazon Prime Video Free with Ads") is a different one and keeps its name. */
+const serviceName = (p: string) => (/ Free with Ads$/i.test(p) ? p : p.replace(/( Standard)? with Ads$/i, ''))
+
+/** Provider → film ids streaming (subscription, free or with ads) in one country, biggest first. */
+export async function loadStreaming(market: string): Promise<Record<string, string[]>> {
+  try {
+    const data = await fetchJSON<{ providers: Record<string, number[]> }>(`${BASE}/search/streaming-${market}.json`)
+    const merged = new Map<string, Set<number>>()
+    for (const [p, ids] of Object.entries(data.providers)) {
+      const name = serviceName(p)
+      const set = merged.get(name) ?? merged.set(name, new Set()).get(name)!
+      ids.forEach((n) => set.add(n))
+    }
+    return Object.fromEntries([...merged].sort((a, b) => b[1].size - a[1].size)
+      .map(([p, ids]) => [p, [...ids].map((n) => `MOV-${String(n).padStart(8, '0')}`)]))
+  } catch {
+    return {}
+  }
 }
 
 export async function loadContent(id: string): Promise<Content> {
   const num = id.includes('-') ? id.split('-')[1] : id
-  const shardKey = num.slice(0, 5)
+  const shardKey = num.slice(0, 6)
   const shard = await fetchJSON<Content[]>(`${BASE}/content/${shardKey}.json`)
   const item = shard.find((c) => c.id === id)
   if (!item) throw new Error(`Content ${id} not found in shard ${shardKey}`)

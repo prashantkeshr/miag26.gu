@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import type { PersonHit } from '@/types'
+import { ensurePeople, searchPeople } from '@/services/peopleSearch'
+import { Avatar } from '@/components/ui/Avatar'
 import { LayoutGrid, List, SlidersHorizontal, X } from 'lucide-react'
 import { PosterCard } from '@/components/content/PosterCard'
 import { WideCard } from '@/components/content/WideCard'
 import { SearchBar } from '@/components/search/SearchBar'
 import {
-  browse, genreCounts, genreLabel, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
+  browse, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
+import { loadStreaming } from '@/services/dataLoader'
+import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 const PAGE = 48
 const RATINGS = [0, 6, 7, 8]
+const MARKET_NAME: Record<string, string> = { IN: 'India', US: 'the US', GB: 'the UK', JP: 'Japan', KR: 'South Korea', AU: 'Australia' }
 
 function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -34,14 +40,40 @@ export function BrowsePage() {
   const minRating = Number(params.get('min') ?? 0)
   const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'popular')
   const view = params.get('view') === 'list' ? 'list' : 'grid'
+  const lang = params.get('lang') ?? ''
+  const on = params.get('on') ?? ''
+  const { prefs } = usePreferences()
+
+  // Provider → film ids streaming in the reader's country (loaded with the page, ~100 KB)
+  const [streaming, setStreaming] = useState<{ market: string; providers: Record<string, string[]> } | null>(null)
+  useEffect(() => {
+    let alive = true
+    loadStreaming(prefs.market).then((providers) => { if (alive) setStreaming({ market: prefs.market, providers }) })
+    return () => { alive = false }
+  }, [prefs.market])
+  const providerNames = streaming ? Object.keys(streaming.providers) : []
+  const onIds = useMemo(() => (on && streaming ? new Set(streaming.providers[on] ?? []) : undefined), [on, streaming])
+  const waitingForProvider = !!on && !streaming
+
+  const [peopleHits, setPeopleHits] = useState<PersonHit[]>([])
+  useEffect(() => {
+    let alive = true
+    if (!q) { setPeopleHits([]); return }
+    ensurePeople().then(() => { if (alive) setPeopleHits(searchPeople(q, 8)) })
+    return () => { alive = false }
+  }, [q])
 
   const v = useCatalogVersion()
   const genreKey = genres.join(',')
   const results = useMemo(
-    () => browse({ q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort }),
-    [q, genreKey, decade, mood, minRating, sort, v],
+    () => browse({
+      q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined,
+      only: onIds, onlyKey: onIds ? `${streaming?.market}:${on}` : undefined,
+    }),
+    [q, genreKey, decade, mood, minRating, sort, lang, onIds, streaming?.market, on, v],
   )
   const counts = useMemo(() => genreCounts(), [v])
+  const languages = useMemo(() => languageCounts().slice(0, 14), [v])
 
   useEffect(() => { setShown(PAGE); setDrawer(false) }, [params])
 
@@ -60,10 +92,12 @@ export function BrowsePage() {
   const decadeObj = DECADES.find((d) => d.id === decade)
   const heading = (() => {
     if (q) return `Results for “${q}”`
+    const tongue = lang ? `${languageName(lang)} ` : ''
+    if (on) return tongue ? `${tongue}films on ${on}` : `Streaming on ${on}`
     if (moodObj) return moodObj.label
     const era = decadeObj ? (decadeObj.id === 'golden' ? ' before 1960' : ` from the ${decadeObj.label}`) : ''
-    if (genres.length) return `${genres.map(genreLabel).join(' + ')} films${era}`
-    if (era) return `Films${era}`
+    if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} films${era}`
+    if (tongue || era) return `${tongue ? `${tongue}films` : 'Films'}${era}`
     return sort === 'newest' ? 'Newest releases' : sort === 'rating' ? 'Highest rated films' : 'All films'
   })()
 
@@ -74,6 +108,8 @@ export function BrowsePage() {
     decadeObj && { label: decadeObj.label, clear: () => set('decade', null) },
     moodObj && { label: moodObj.label, clear: () => set('mood', null) },
     minRating > 0 && { label: `Rated ${minRating}+`, clear: () => set('min', null) },
+    lang && { label: languageName(lang), clear: () => set('lang', null) },
+    on && { label: `On ${on}`, clear: () => set('on', null) },
   ].filter(Boolean) as { label: string; clear: () => void }[]
 
   const filters = (
@@ -83,6 +119,29 @@ export function BrowsePage() {
           {GENRE_ORDER.map((g) => (
             <button key={g} className="chip !h-8 !px-3" aria-pressed={genres.includes(g)} onClick={() => toggleGenre(g)}>
               {genreLabel(g)} <span className="opacity-50 tabular text-[11px]">{counts[g]?.toLocaleString()}</span>
+            </button>
+          ))}
+        </div>
+      </FilterGroup>
+      <FilterGroup title={`Streaming in ${MARKET_NAME[prefs.market] ?? prefs.market}`}>
+        {streaming ? (
+          providerNames.length ? (
+            <div className="flex flex-wrap gap-2">
+              {providerNames.slice(0, 16).map((p) => (
+                <button key={p} className="chip !h-8 !px-3" aria-pressed={on === p} onClick={() => set('on', on === p ? null : p)}>
+                  {p} <span className="opacity-50 tabular text-[11px]">{streaming.providers[p].length.toLocaleString()}</span>
+                </button>
+              ))}
+            </div>
+          ) : <p className="text-[13.5px] text-[var(--dust)]">No streaming data for this country yet.</p>
+        ) : <div className="skeleton h-16" />}
+        <p className="mt-3 text-[12px] text-[var(--dim)]">Subscription, free and with-ads offers. Data by JustWatch via TMDB. Change country in the header.</p>
+      </FilterGroup>
+      <FilterGroup title="Language">
+        <div className="flex flex-wrap gap-2">
+          {languages.map(([code, n]) => (
+            <button key={code} className="chip !h-8 !px-3" aria-pressed={lang === code} onClick={() => set('lang', lang === code ? null : code)}>
+              {languageName(code)} <span className="opacity-50 tabular text-[11px]">{n.toLocaleString()}</span>
             </button>
           ))}
         </div>
@@ -158,13 +217,36 @@ export function BrowsePage() {
           </div>
         )}
 
+        {peopleHits.length > 0 && (
+          <section className="mb-10" aria-label="People">
+            <h2 className="section-title mb-4">People</h2>
+            <ul className="flex gap-3 overflow-x-auto pb-2 [scrollbar-width:none]">
+              {peopleHits.map((p) => (
+                <li key={p.id} className="shrink-0">
+                  <Link to={`/person/${p.id}`} className="group flex items-center gap-3 pl-1.5 pr-5 py-1.5 rounded-full border border-[var(--line)] bg-[var(--screen)] transition-all duration-300 hover:border-[var(--tungsten)] hover:-translate-y-0.5">
+                    <Avatar name={p.name} path={p.photo} size="w92" className="w-11 h-11 text-[14px]" />
+                    <span>
+                      <span className="block font-semibold text-[14.5px] whitespace-nowrap group-hover:text-[var(--tungsten)] transition-colors">{p.name}</span>
+                      <span className="block text-[12.5px] text-[var(--dust)] whitespace-nowrap tabular">{p.films} films</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <div className="grid lg:grid-cols-[260px_1fr] gap-10">
           <aside className="hidden lg:block sticky top-[calc(var(--header-h)+16px)] self-start max-h-[calc(100vh-var(--header-h)-32px)] overflow-y-auto pr-2 [scrollbar-width:thin]" aria-label="Filters">
             {filters}
           </aside>
 
           <section aria-label="Results" key={`${params.toString()}`} className="swap-enter min-w-0">
-            {results.length === 0 ? (
+            {waitingForProvider ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-x-4 gap-y-8">
+                {Array.from({ length: 10 }).map((_, i) => <div key={i} className="skeleton aspect-[2/3]" />)}
+              </div>
+            ) : results.length === 0 ? (
               <div className="py-20 text-center">
                 <p className="font-display font-extrabold text-3xl">No films match these filters</p>
                 <p className="text-[var(--dust)] mt-2">Remove a filter or check the spelling of your search.</p>

@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useId } from 'react'
 import { Search, X, Clock } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import type { SearchIndexEntry } from '@/types'
+import type { PersonHit, SearchIndexEntry } from '@/types'
 import { getSuggestions } from '@/services/searchEngine'
+import { ensurePeople, searchPeople } from '@/services/peopleSearch'
+import { Avatar } from '@/components/ui/Avatar'
 import { usePreferences } from '@/hooks/usePreferences'
 import { Poster } from '@/components/ui/Poster'
 
@@ -17,7 +19,7 @@ interface SearchBarProps {
 
 export function SearchBar({
   size = 'compact',
-  placeholder = 'Search 50,000 films',
+  placeholder = 'Search films and people',
   autoFocus,
   initialValue = '',
   hotkey,
@@ -25,6 +27,7 @@ export function SearchBar({
 }: SearchBarProps) {
   const [query, setQuery] = useState(initialValue)
   const [suggestions, setSuggestions] = useState<SearchIndexEntry[]>([])
+  const [people, setPeople] = useState<PersonHit[]>([])
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -45,15 +48,25 @@ export function SearchBar({
   }, [hotkey])
 
   const recents = query.length < 2 ? prefs.recentSearches.slice(0, 5) : []
-  const showPanel = open && (suggestions.length > 0 || recents.length > 0)
+  const showPanel = open && (suggestions.length > 0 || people.length > 0 || recents.length > 0)
+  // One list for keyboard navigation: people first, then films
+  const options = [...people.map((p) => ({ kind: 'person' as const, p })), ...suggestions.map((f) => ({ kind: 'film' as const, f }))]
 
   const change = (v: string) => {
     setQuery(v)
     setActive(-1)
-    setSuggestions(v.trim().length >= 2 ? getSuggestions(v) : [])
+    const long = v.trim().length >= 2
+    setSuggestions(long ? getSuggestions(v).slice(0, 5) : [])
+    setPeople(long ? searchPeople(v, 3) : [])
   }
 
-  const close = () => { setOpen(false); setSuggestions([]); inputRef.current?.blur() }
+  // The people index arrives after the first focus; refresh the panel when it does
+  const focus = () => {
+    setOpen(true)
+    ensurePeople().then(() => { if (inputRef.current?.value.trim().length) setPeople(searchPeople(inputRef.current.value, 3)) })
+  }
+
+  const close = () => { setOpen(false); setSuggestions([]); setPeople([]); inputRef.current?.blur() }
 
   const submit = (q: string) => {
     const t = q.trim()
@@ -71,12 +84,21 @@ export function SearchBar({
     navigate(`/movie/${item.id}`)
   }
 
+  const openPerson = (p: PersonHit) => {
+    addRecentSearch(p.name)
+    close()
+    setQuery('')
+    navigate(`/person/${p.id}`)
+  }
+
+  const openOption = (o: (typeof options)[number]) => (o.kind === 'person' ? openPerson(o.p) : openItem(o.f))
+
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, suggestions.length - 1)) }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, options.length - 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, -1)) }
     else if (e.key === 'Enter') {
       e.preventDefault()
-      if (active >= 0 && suggestions[active]) openItem(suggestions[active])
+      if (active >= 0 && options[active]) openOption(options[active])
       else submit(query)
     } else if (e.key === 'Escape') close()
   }
@@ -97,13 +119,13 @@ export function SearchBar({
           value={query}
           onChange={(e) => change(e.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => setOpen(true)}
+          onFocus={focus}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           placeholder={placeholder}
           autoFocus={autoFocus}
           className={`flex-1 min-w-0 bg-transparent outline-none placeholder:text-[var(--dim)] ${large ? 'text-[17px]' : 'text-[14px]'} [&::-webkit-search-cancel-button]:hidden`}
           role="combobox"
-          aria-label="Search films"
+          aria-label="Search films and people"
           aria-expanded={showPanel}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -134,9 +156,33 @@ export function SearchBar({
               ))}
             </div>
           )}
+          {people.length > 0 && (
+            <div className="pt-2 pb-1">
+              <p className="px-4 py-1 text-[12px] font-semibold text-[var(--dust)]">People</p>
+              {people.map((p, i) => (
+                <button
+                  key={p.id}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => openPerson(p)}
+                  className={`w-full flex items-center gap-3.5 px-3 py-2 text-left transition-colors ${i === active ? 'bg-[var(--seat)]' : ''}`}
+                >
+                  <Avatar name={p.name} path={p.photo} size="w92" className="w-9 h-9 text-[13px]" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold truncate">{p.name}</span>
+                    <span className="block text-[12.5px] text-[var(--dust)] truncate">{p.knownFor ? `${p.knownFor}, ` : ''}{p.films} films</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {suggestions.length > 0 && (
             <div className="py-1.5">
-              {suggestions.map((item, i) => (
+              {people.length > 0 && <p className="px-4 py-1 text-[12px] font-semibold text-[var(--dust)]">Films</p>}
+              {suggestions.map((item, j) => { const i = j + people.length; return (
                 <button
                   key={item.id}
                   id={`${listId}-${i}`}
@@ -158,7 +204,11 @@ export function SearchBar({
                     </span>
                   </span>
                 </button>
-              ))}
+              )})}
+            </div>
+          )}
+          {(suggestions.length > 0 || people.length > 0) && (
+            <div>
               <button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => submit(query)}

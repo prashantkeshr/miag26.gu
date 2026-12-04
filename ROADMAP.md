@@ -6,35 +6,49 @@ Last updated 2026-12-04.
 ## Done
 
 - [x] Data pipeline phases 1–2: IMDb + Wikidata + TMDB, 758K films; slim 50K build in `public/data/`
-- [x] GitHub Actions deploy to Pages
 - [x] UI rebuild ("Projection booth"): home rails, Top 250, Discover/Search filters, moods, decades, movie page, watchlist
-- [x] Domain: standardised on **movi.guru** (`public/CNAME`, robots.txt, sitemap, canonical URLs)
-- [x] SEO: `scripts/prerender.mjs` runs after `vite build` and writes a real HTML page with its own title,
-      description and canonical link for each route, the top 5,000 films and the top 600 film series
-      (these return HTTP 200), plus `404.html` as the SPA fallback and a generated `sitemap.xml`
-- [x] **Cast photos and characters** (Phase 5, `build_phase5_credits.py`): TMDB credits for all 47.6K site films
-- [x] **People pages**: 380K people (IMDb ids, or `t{tmdbId}` for TMDB-only crew) with portrait, stats, "Known for"
-      and filmography by role, in `public/data/people/{last 3 digits}.json`
-- [x] **Film series**: 1,951 TMDB collections with 2+ films on the site; `/collections`, `/collection/:id`,
-      a home rail, a menu link and a "Part of the … series" rail on movie pages
-- [x] **Where to watch** (Phase 4, `build_phase4_tmdb.py`): TMDB's official watch/providers endpoint (data by JustWatch),
-      6 countries, embedded in each film's record, with provider logos, grouped Stream / Free / Free with ads / Rent / Buy.
-      The old `build_phase4.py` used JustWatch's unofficial API, which now answers 403; it's kept but marked deprecated.
-- [x] **Trailers**: compile now reads the best YouTube trailer straight from the TMDB cache, so it no longer depends on
-      Phase 3's final merge step (before this only 10 site films had trailers)
-- [x] Removed legacy `v1` sample data (old `content_001` ids) and the unused intelligenceEngine; Developers page documents the real files
+- [x] Domain standardised on **movi.guru**; GitHub Actions deploy to Pages
+- [x] **Cast photos and characters** (Phase 5): TMDB credits for all 47.6K site films
+- [x] **People pages**: 380K people with portrait, stats, "Known for" and filmography by role
+- [x] **Film series**: 1,951 TMDB collections; `/collections`, `/collection/:id`, home rail, movie-page rail
+- [x] **Where to watch** (Phase 4, `build_phase4_tmdb.py`): TMDB watch/providers (JustWatch data), 6 countries, 40.3K films
+- [x] **Trailers**: 36.6K films, read straight from the TMDB cache at compile time
+- [x] **Speed**: search index split into core (8K films, 366 KB gzipped) + rest, compact rows; first load went from
+      a 2.9 MB / 5.5 s blocking download to 0.37 MB / 0.75 s. Posters load at the displayed size (w92–w342, not w500).
+- [x] **SEO**: 8,607 prerendered pages (routes, 5,000 films, 600 series, 3,000 people) with their own titles,
+      descriptions and canonical links; generated `sitemap.xml`; `404.html` fallback for everything else
+- [x] **Biographies** (Phase 6, `build_phase6_people.py`): TMDB bio, birth date and birthplace for 80,635 people
+- [x] **Smaller movie shards**: content keyed by the first 6 id digits, so a movie page loads 15 KB gzipped (was 72 KB)
+- [x] **People search**: `search/people.json` (top 20,000 names, ordered by total votes on their films). The search
+      box suggests people above films; `/search` shows a People strip
+- [x] **Better search ranking**: every typed word must start a word of the title or name ("dark kn" → The Dark
+      Knight), exact and best-known first; typos tolerated in 5+ letter words ("inceptoin", "christoper nolan");
+      Fuse.js is only the last resort on the results page
+- [x] **Discover filters**: "Streaming in {country}" (provider chips with counts; ad-tier plans merged into the
+      service) and "Language" (top 14 languages); they combine with genres, decades and ratings
+- [x] **One record per person**: TMDB credits whose name didn't match the film's IMDb credits now join the IMDb
+      person through Phase 6's id map (52,643 duplicates such as `t1032` = Martin Scorsese merged)
 
-## Running now
+- [x] **Repo weight**: `public/data` left `main`; it is published to the `data` branch as one commit with no history
+      (`node scripts/publish-data.mjs`, force-push). The deploy checks out both branches, on every push to `main`, daily
+      at 03:00 IST (picks up data-only rebuilds) and on "Run workflow". Old history in `main` was left as it was.
 
-- [ ] **Phase 3 trailers** (`build_phase3_tmdb.py`, "Phase 3 trailers" terminal tab): fetching the last ~36K low-vote films,
-  which rarely have trailers (~7%). It doesn't block the site any more. When it finishes, a recompile picks up the extras.
+## Backlog plan
 
-## Remaining
+Batch A — one recompile, then `publish-data.mjs` (next up):
+1. [ ] **Trailers**: the Phase 3 run over the remaining low-vote films finishes on its own (~5% have trailers).
+2. [ ] **Country filter** on Discover: add a production-country column to the search rows; a "Country" filter group
+   like Language.
+3. [ ] **Alternative titles in search**: a lazily loaded `search/aka.json` (original-language and well-known
+   alternative titles, deduplicated, top films first) matched with the same word-prefix and typo rules, so
+   "Sen to Chihiro" or "La vita è bella" find the film.
 
-1. [ ] **Refresh data occasionally.** To pick up new offers, trailers and films:
-   delete `movie-data-builder/cache/tmdb_providers/` (offers go stale), rerun `build_phase4_tmdb.py`, then
-   `python data-builder/compile_frontend_data.py --top 50000`, `npm run build`, commit and push.
-2. [ ] **Optional: person biographies.** TMDB `/person/{id}` has bios and birthplaces; another fetch (~380K people) if wanted.
-3. [ ] **Optional: movi.dhurta.org.** GitHub Pages serves one custom domain per repo, so DNS alone won't make the old address
-   work. It would need a redirect from elsewhere (e.g. a tiny Pages repo for movi.dhurta.org whose page redirects to movi.guru)
-   plus a CNAME `movi` → `prashantkeshr.github.io` at the dhurta.org DNS provider.
+Batch B — keeping data fresh:
+4. [ ] **Refresh routine**: `scripts/refresh-streaming` clears the provider cache, reruns `build_phase4_tmdb.py`,
+   recompiles and publishes data; the daily deploy then picks it up. Run monthly from Windows Task Scheduler on
+   this PC (needs the PC on; about an hour).
+
+Batch C — its own phase (largest):
+5. [ ] **TV series** (Phase 7): IMDb `tvSeries`/`tvMiniSeries` titles, top ~10K by votes; TMDB `/tv` details,
+   seasons, credits, providers and trailers into the cache; `tv/` shards; `/tv/:id` pages with seasons and episodes;
+   a Films / Series switch in search and Discover; series in people filmographies.

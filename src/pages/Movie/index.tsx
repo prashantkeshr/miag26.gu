@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom'
 import { Play, Plus, Check, ExternalLink, Heart } from 'lucide-react'
 import type { Content, CrewMember, Offer, OfferType } from '@/types'
 import { loadContent } from '@/services/dataLoader'
-import { related, formatRuntime, formatVotes, genreLabel, byIds, tmdbImg } from '@/services/catalog'
+import { related, formatRuntime, formatVotes, genreLabel, byIds, tmdbImg, languageName } from '@/services/catalog'
 import { useCollections, seriesName } from '@/components/content/CollectionTile'
 import { Avatar } from '@/components/ui/Avatar'
 import { Rail } from '@/components/content/Rail'
@@ -14,11 +14,6 @@ import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
-const LANG: Record<string, string> = {
-  en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali',
-  mr: 'Marathi', ja: 'Japanese', ko: 'Korean', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian',
-  pt: 'Portuguese', ru: 'Russian', zh: 'Chinese', cn: 'Cantonese', sv: 'Swedish', da: 'Danish', fa: 'Persian',
-}
 const JUSTWATCH: Record<string, string> = { IN: 'in', US: 'us', GB: 'uk', JP: 'jp', KR: 'kr', AU: 'au' }
 const MARKET_NAME: Record<string, string> = { IN: 'India', US: 'the US', GB: 'the UK', JP: 'Japan', KR: 'South Korea', AU: 'Australia' }
 const OFFER_GROUPS: { type: OfferType; label: string }[] = [
@@ -193,7 +188,7 @@ export function MoviePage() {
             <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-white/80">
               <span className="tabular">{film.year}</span>
               {film.runtime ? <span>{formatRuntime(film.runtime)}</span> : null}
-              {film.languages?.[0] && <span>{LANG[film.languages[0]] ?? film.languages[0].toUpperCase()}</span>}
+              {film.languages?.[0] && <span>{languageName(film.languages[0])}</span>}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {film.genres.map((g) => (
@@ -355,7 +350,7 @@ export function MoviePage() {
             {[
               ['Released', film.year ? String(film.year) : null],
               ['Runtime', formatRuntime(film.runtime)],
-              ['Languages', film.languages?.map((l) => LANG[l] ?? l.toUpperCase()).join(', ')],
+              ['Languages', film.languages?.map(languageName).join(', ')],
               ['Countries', film.countries?.join(', ')],
               ['Production', film.productionCompanies?.join(', ')],
               ['Also known as', film.alternativeTitles?.slice(0, 3).join(', ')],

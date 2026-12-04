@@ -58,7 +58,7 @@ const fullIndex = readIndex()
 const index = fullIndex.slice(0, TOP_FILMS)
 const shards = new Map()
 for (const e of index) {
-  const key = e.id.split('-')[1].slice(0, 5)
+  const key = e.id.split('-')[1].slice(0, 6)
   if (!shards.has(key)) {
     const p = join(DIST, 'data', 'content', `${key}.json`)
     shards.set(key, existsSync(p) ? new Map(JSON.parse(readFileSync(p, 'utf8')).map((c) => [c.id, c])) : new Map())

@@ -90,8 +90,9 @@ def normalize(text: str) -> str:
 
 
 def shard_key(canonical_id: str) -> str:
+    """First six digits of MOV-00305635 → 003056 (100 ids per file, ~7 site films)."""
     num = canonical_id.split('-')[1] if '-' in canonical_id else '00000000'
-    return num[:5]
+    return num[:6]
 
 
 def _write(path: Path, data) -> None:
@@ -136,6 +137,23 @@ ROLE_FOR_JOB = {'Director': 'director', 'Screenplay': 'writer', 'Writer': 'write
 
 def name_key(name: str) -> str:
     return re.sub(r'[^a-z0-9]', '', normalize(name or ''))
+
+
+def load_nm_by_tmdb() -> dict:
+    """TMDB person id → IMDb nm id, from Phase 6's mapping (unambiguous ones only). Lets a TMDB credit
+    whose name didn't match the film's IMDb credits still join the person's IMDb record, so one person
+    doesn't appear twice (nm0000217 and t1032 are both Martin Scorsese)."""
+    path = CACHE_ROOT / 'person_tmdb_ids.json'
+    if not path.exists():
+        return {}
+    by_tmdb: dict[int, set] = defaultdict(set)
+    for pid, tmdb in json.loads(path.read_text(encoding='utf-8')).items():
+        if pid.startswith('nm'):
+            by_tmdb[tmdb].add(pid)
+    return {t: next(iter(ids)) for t, ids in by_tmdb.items() if len(ids) == 1}
+
+
+NM_BY_TMDB: dict = {}
 
 
 def load_credits(tmdb_id) -> dict | None:
@@ -235,7 +253,8 @@ def transform_movie(m: dict, people: dict) -> dict:
         imdb_by_name.setdefault(name_key(pname(n)), n)
 
     def pid(tmdb_person: dict) -> str:
-        return imdb_by_name.get(name_key(tmdb_person.get('name'))) or f"t{tmdb_person['id']}"
+        return (imdb_by_name.get(name_key(tmdb_person.get('name')))
+                or NM_BY_TMDB.get(tmdb_person['id']) or f"t{tmdb_person['id']}")
 
     if credits['cast']:
         cast = [{'personId': pid(c), 'name': c['name'], 'character': c.get('character') or None,
@@ -345,9 +364,47 @@ def write_people(all_content: list, people: dict) -> None:
         shards[person_shard(pid)][pid] = rec
     for key, recs in shards.items():
         _write(MOVI_DATA / 'people' / f'{key}.json', recs)
+    write_people_index(out, all_content)
     PEOPLE_WRITTEN[0] = len(out)
     log.info(f'  {len(out):,} people in {len(shards)} shards')
     write_bios(out)
+
+
+PEOPLE_INDEX_SIZE = 20000
+STREAM_TYPES = {'subscription', 'free', 'ad_supported'}
+
+
+def write_people_index(people: dict, all_content: list) -> None:
+    """search/people.json: the most-credited people, for name search. Rows: [id, name, photo, films, best-known film title]."""
+    votes = {c['id']: c.get('popularity') or 0 for c in all_content}
+    title = {c['id']: c['title'] for c in all_content}
+    ranked = []
+    for p in people.values():
+        films = {cr[0] for cr in p['credits']}
+        best = max(films, key=lambda f: votes.get(f, 0))
+        ranked.append((len(films), sum(votes.get(f, 0) for f in films), p, title.get(best, '')))
+    ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
+    # Pick the most-credited people, then list them by total votes on their films: the app treats
+    # row order as fame, so "nolan" finds Christopher Nolan before Lloyd Nolan
+    chosen = sorted(ranked[:PEOPLE_INDEX_SIZE], key=lambda r: r[1], reverse=True)
+    rows = [[p['id'], p['name'], p.get('photo') or '', n, best] for n, _, p, best in chosen]
+    _write(MOVI_DATA / 'search' / 'people.json', {'v': 1, 'rows': rows})
+    log.info(f'  people index: {len(rows):,} names')
+
+
+def write_streaming(films: list) -> None:
+    """search/streaming-{market}.json: {provider: [film id numbers]} for subscription, free and ad-supported offers."""
+    for mk in MARKETS:
+        by_provider: dict[str, list] = defaultdict(list)
+        for c in films:
+            seen = set()
+            for o in (c.get('availability') or {}).get(mk) or []:
+                if o['t'] in STREAM_TYPES and o['p'] not in seen:
+                    seen.add(o['p'])
+                    by_provider[o['p']].append(int(c['id'].split('-')[1]))
+        providers = {p: ids for p, ids in sorted(by_provider.items(), key=lambda kv: -len(kv[1])) if len(ids) >= 25}
+        _write(MOVI_DATA / 'search' / f'streaming-{mk}.json', {'v': 1, 'providers': providers})
+        log.info(f'  streaming {mk}: {len(providers)} providers')
 
 
 def write_bios(people: dict) -> None:
@@ -437,6 +494,9 @@ def main():
     for m in raw_movies:
         for v in (m.get('people') or {}).values():
             needed.update(v or [])
+    NM_BY_TMDB.update(load_nm_by_tmdb())
+    log.info(f'  {len(NM_BY_TMDB):,} TMDB people mapped to IMDb ids')
+    needed.update(NM_BY_TMDB.values())
     people = build_people_lookup(needed)
 
     # Transform all movies
@@ -457,6 +517,8 @@ def main():
 
     # Write content shards
     log.info(f'Writing content shards to {MOVI_DATA / "content"} …')
+    for old in (MOVI_DATA / 'content').glob('*.json'):  # shard size may have changed
+        old.unlink()
     for key, movies in shards.items():
         _write(MOVI_DATA / 'content' / f'{key}.json', movies)
     log.info(f'  {len(shards)} shard files written')
@@ -473,7 +535,8 @@ def main():
         if poster.startswith(POSTER_PREFIX):
             poster = poster[len(POSTER_PREFIX):]
         return [int(c['id'].split('-')[1]), c['title'], c['year'] or 0, poster,
-                sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0]
+                sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0,
+                (c.get('languages') or [''])[0]]
 
     for name, part in (('core', sorted_content[:SEARCH_CORE]), ('rest', sorted_content[SEARCH_CORE:])):
         _write(MOVI_DATA / 'search' / f'{name}.json',
@@ -482,6 +545,7 @@ def main():
     if old_index.exists():
         old_index.unlink()
     log.info(f'  {len(sorted_content):,} entries: core {min(SEARCH_CORE, len(sorted_content)):,} + rest')
+    write_streaming(sorted_content)
 
     # Write manifest
     with_poster   = sum(1 for c in all_content if c.get('posterPath'))

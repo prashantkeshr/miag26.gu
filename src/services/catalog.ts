@@ -89,6 +89,10 @@ function cached(key: string, build: () => SearchIndexEntry[]) {
 
 export interface BrowseFilter {
   q?: string
+  language?: string
+  /** Only these film ids (e.g. streaming on a provider); give `onlyKey` so results cache correctly */
+  only?: Set<string>
+  onlyKey?: string
   genres?: string[]
   decade?: string
   mood?: string
@@ -97,7 +101,7 @@ export interface BrowseFilter {
 }
 
 export function browse(f: BrowseFilter): SearchIndexEntry[] {
-  const key = JSON.stringify(f)
+  const key = JSON.stringify({ ...f, only: undefined })
   return cached(key, () => {
     let pool = f.q?.trim() ? search(f.q).map((r) => r.item) : getAllContent()
     const decade = DECADES.find((d) => d.id === f.decade)
@@ -109,6 +113,8 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
       if (decade && !(e.year && e.year >= decade.from && e.year <= decade.to)) return false
       if (mood && !mood.match(g)) return false
       if (f.minRating && rating(e) < f.minRating) return false
+      if (f.language && e.language !== f.language) return false
+      if (f.only && !f.only.has(e.id)) return false
       return true
     })
     const sort = f.sort ?? (f.q ? undefined : 'popular')
@@ -145,6 +151,22 @@ export function hiddenGems(limit = 20) {
       .filter((e) => rating(e) >= 7.6 && votes(e) >= 10000 && votes(e) <= 40000 && e.posterPath)
       .sort((a, b) => rating(b) - rating(a) || votes(b) - votes(a))
       .slice(0, limit))
+}
+
+export const LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', mr: 'Marathi',
+  ja: 'Japanese', ko: 'Korean', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ru: 'Russian',
+  zh: 'Chinese', sv: 'Swedish', da: 'Danish', fa: 'Persian', tr: 'Turkish', nl: 'Dutch', pl: 'Polish', ar: 'Arabic',
+  no: 'Norwegian', fi: 'Finnish', cs: 'Czech', hu: 'Hungarian', th: 'Thai', id: 'Indonesian', ur: 'Urdu', pa: 'Punjabi',
+  gu: 'Gujarati', el: 'Greek', he: 'Hebrew', ro: 'Romanian', tl: 'Tagalog', uk: 'Ukrainian', vi: 'Vietnamese',
+}
+export const languageName = (code: string) => LANGUAGE_NAMES[code] ?? code.toUpperCase()
+
+/** Primary-language counts, most common first */
+export function languageCounts(): [string, number][] {
+  const counts: Record<string, number> = {}
+  for (const e of getAllContent()) if (e.language) counts[e.language] = (counts[e.language] ?? 0) + 1
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
 }
 
 export function genreCounts(): Record<string, number> {

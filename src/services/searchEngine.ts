@@ -1,8 +1,26 @@
 import Fuse, { type IFuseOptions } from 'fuse.js'
 import type { SearchIndexEntry, SearchResult } from '@/types'
+import { fold, matchRank, nearMatcher, prefixMatch, vocabulary } from '@/services/wordMatch'
 
 let fuse: Fuse<SearchIndexEntry> | null = null
 let indexData: SearchIndexEntry[] = []
+/** Folded title words per film, for whole-word prefix matching */
+let words: string[][] = []
+let fulls: string[] = []
+let vocab: string[] = []
+
+function prepare() {
+  fulls = indexData.map((e) => fold(e.title))
+  words = fulls.map((t) => t.split(' '))
+  vocab = vocabulary(words)
+  fuse = null
+}
+
+/** Fuse indexing 50K titles is slow, so build it only if a search ever falls through to it */
+function getFuse() {
+  fuse ??= new Fuse(indexData, FUSE_OPTIONS)
+  return fuse
+}
 
 const FUSE_OPTIONS: IFuseOptions<SearchIndexEntry> = {
   keys: [
@@ -29,7 +47,7 @@ function bump() {
 
 export function initSearchEngine(data: SearchIndexEntry[]) {
   indexData = data
-  fuse = new Fuse(data, FUSE_OPTIONS)
+  prepare()
   bump()
 }
 
@@ -37,7 +55,7 @@ export function initSearchEngine(data: SearchIndexEntry[]) {
 export function extendSearchEngine(more: SearchIndexEntry[]) {
   const seen = new Set(indexData.map((e) => e.id))
   indexData = [...indexData, ...more.filter((e) => !seen.has(e.id))]
-  fuse = new Fuse(indexData, FUSE_OPTIONS)
+  prepare()
   bump()
 }
 
@@ -45,16 +63,6 @@ export const getIndexVersion = () => version
 export function subscribeIndex(fn: () => void) {
   listeners.add(fn)
   return () => { listeners.delete(fn) }
-}
-
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\w\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 interface ParsedQuery {
@@ -156,7 +164,7 @@ export function search(
     availabilityMap?: Record<string, string[]>
   }
 ): SearchResult[] {
-  if (!fuse || !query.trim()) return []
+  if (!indexData.length || !query.trim()) return []
 
   const parsed = parseQuery(query)
   const effectiveQ = parsed.q || query
@@ -164,12 +172,7 @@ export function search(
   let results: SearchResult[] = []
 
   if (effectiveQ.length >= 2) {
-    const raw = fuse.search(normalize(effectiveQ))
-    results = raw.map((r) => ({
-      item: r.item,
-      score: 1 - (r.score ?? 0),
-      type: r.item.type,
-    }))
+    results = rankTitles(effectiveQ, 60, true)
   }
 
   const genres = [...(parsed.genres), ...(filter?.genres ?? [])]
@@ -210,9 +213,41 @@ export function getAllContent(): SearchIndexEntry[] {
   return indexData
 }
 
+/**
+ * Titles where every typed word starts a word of the title come first ("dark kn" → The Dark
+ * Knight): exact and whole-word matches before partial ones, most-voted first within each.
+ * When few titles match that way, typo matches follow ("inceptoin" → Inception). The full
+ * search page (`fuzzy`) falls back to Fuse if even that finds nothing.
+ */
+function rankTitles(query: string, limit: number, fuzzy = false): SearchResult[] {
+  const q = fold(query)
+  if (q.length < 2) return []
+  const terms = q.split(' ')
+  const votes = (i: number) => indexData[i].popularity ?? 0
+  const hits: { i: number; rank: number }[] = []
+  for (let i = 0; i < words.length; i++) {
+    if (prefixMatch(terms, words[i])) hits.push({ i, rank: matchRank(q, terms, fulls[i], words[i]) })
+  }
+  // Typos are only allowed in words of 5+ letters, so shorter queries can skip this pass
+  if (hits.length < 3 && terms.some((t) => t.length >= 5)) {
+    const seen = new Set(hits.map((h) => h.i))
+    const near = nearMatcher(terms, vocab)
+    const typos: number[] = []
+    for (let i = 0; i < words.length; i++) if (!seen.has(i) && near(words[i])) typos.push(i)
+    typos.sort((a, b) => votes(b) - votes(a)).forEach((i) => hits.push({ i, rank: 3 }))
+  }
+  hits.sort((a, b) => a.rank - b.rank || votes(b.i) - votes(a.i))
+  const out: SearchResult[] = hits.slice(0, limit).map(({ i, rank }) => ({
+    item: indexData[i], score: 1 - rank * 0.1, type: indexData[i].type,
+  }))
+  if (!out.length && fuzzy) {
+    for (const r of getFuse().search(q, { limit })) out.push({ item: r.item, score: 0.5 * (1 - (r.score ?? 0)), type: r.item.type })
+  }
+  return out
+}
+
 export function getSuggestions(query: string): SearchIndexEntry[] {
-  if (!fuse || query.length < 2) return []
-  return fuse.search(normalize(query), { limit: 6 }).map((r) => r.item)
+  return rankTitles(query, 6).map((r) => r.item)
 }
 
 export function getPersonById(id: string): SearchIndexEntry | undefined {

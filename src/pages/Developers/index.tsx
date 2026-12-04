@@ -4,18 +4,21 @@ import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 
 const ENDPOINTS = [
   { method: 'GET', path: '/data/manifest.json', desc: 'Dataset counts and build date' },
-  { method: 'GET', path: '/data/content/00305.json', desc: 'Films by shard: the first five digits of a MOV- id (MOV-00305635 is in 00305)' },
+  { method: 'GET', path: '/data/content/003056.json', desc: 'Films by shard: the first six digits of a MOV- id (MOV-00305635 is in 003056)' },
   { method: 'GET', path: '/data/people/138.json', desc: 'People by shard: the last three digits of their id (nm0000138 is in 138)' },
   { method: 'GET', path: '/data/collections/index.json', desc: 'Film series, parts in release order' },
   { method: 'GET', path: '/data/v1/providers/index.json', desc: 'Streaming providers' },
   { method: 'GET', path: '/data/v1/markets/index.json', desc: 'Supported countries' },
-  { method: 'GET', path: '/data/search/core.json', desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes]' },
+  { method: 'GET', path: '/data/search/core.json', desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes, language]' },
   { method: 'GET', path: '/data/search/rest.json', desc: 'Search index, the other 42,000 films (same row format)' },
+  { method: 'GET', path: '/data/search/people.json', desc: 'The 20,000 most-credited people. Rows are [id, name, photo, films, best-known film]' },
+  { method: 'GET', path: '/data/search/streaming-IN.json', desc: 'Provider → film id numbers streaming in a country (IN, US, GB, JP, KR, AU)' },
+  { method: 'GET', path: '/data/people-bio/138.json', desc: 'Biographies and dates, same shards as people' },
 ]
 
-const QUICK_START = `// A film lives in the shard named by the first five digits of its id
+const QUICK_START = `// A film lives in the shard named by the first six digits of its id
 const id = 'MOV-00305635'
-const shard = await fetch(\`/data/content/\${id.split('-')[1].slice(0, 5)}.json\`).then((r) => r.json())
+const shard = await fetch(\`/data/content/\${id.split('-')[1].slice(0, 6)}.json\`).then((r) => r.json())
 const film = shard.find((f) => f.id === id)
 console.log(film.title, film.availability?.IN)
 

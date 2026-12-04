@@ -3,6 +3,10 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  # Pushes to `data` can't start this workflow (it isn't on that branch), so a daily run picks up
+  # data-only rebuilds; "Run workflow" in the Actions tab does it at once
+  schedule:
+    - cron: '30 21 * * *'   # 03:00 IST
   workflow_dispatch:
 
 permissions:
@@ -18,8 +22,19 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout code
         uses: actions/checkout@v4
+
+      # The site's JSON lives on the `data` branch (one commit, replaced on every rebuild by
+      # scripts/publish-data.mjs) so main's history stays small
+      - name: Checkout data
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: public/data
+
+      - name: Keep git metadata out of the site
+        run: rm -rf public/data/.git
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

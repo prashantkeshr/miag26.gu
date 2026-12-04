@@ -295,6 +295,17 @@ export interface SearchIndexEntry {
   genres?: string[]
   rating?: number
   popularity?: number
+  /** primary language code, e.g. 'hi' */
+  language?: string
+}
+
+/** Row of the people search index (most-credited 20,000 people) */
+export interface PersonHit {
+  id: string
+  name: string
+  photo?: string
+  films: number
+  knownFor: string
 }
 
 export interface SearchResult {
