@@ -33,6 +33,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # GitHub Pages has no SPA fallback: serve the app shell for deep links like /top or /movie/:id
+      - name: SPA fallback
+        run: cp dist/index.html dist/404.html
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
