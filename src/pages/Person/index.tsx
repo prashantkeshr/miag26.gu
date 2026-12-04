@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
-import type { PersonRecord, PersonRole, SearchIndexEntry } from '@/types'
-import { loadPerson } from '@/services/dataLoader'
-import { byIds, formatVotes } from '@/services/catalog'
+import type { PersonBio, PersonRecord, PersonRole, SearchIndexEntry } from '@/types'
+import { loadPerson, loadPersonBio } from '@/services/dataLoader'
+import { byIds, formatVotes, posterAt } from '@/services/catalog'
 import { Rail } from '@/components/content/Rail'
 import { PosterCard } from '@/components/content/PosterCard'
 import { Avatar } from '@/components/ui/Avatar'
 import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 type Role = PersonRole['role']
 
@@ -20,6 +21,11 @@ const PROFESSION: Record<string, string> = {
   composer: 'Composer', cinematographer: 'Cinematographer', editor: 'Editor',
 }
 
+const formatDate = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00`)
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 interface Credit { film: SearchIndexEntry; role: Role; character?: string }
 
 export function PersonPage() {
@@ -27,12 +33,18 @@ export function PersonPage() {
   const [person, setPerson] = useState<PersonRecord | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [tab, setTab] = useState<Role | null>(null)
+  const [bio, setBio] = useState<PersonBio | null>(null)
+  const [bioOpen, setBioOpen] = useState(false)
+  const v = useCatalogVersion()
 
   useEffect(() => {
     if (!id) return
     let alive = true
     setState('loading')
     setTab(null)
+    setBio(null)
+    setBioOpen(false)
+    loadPersonBio(id).then((b) => { if (alive) setBio(b) })
     loadPerson(id)
       .then((p) => { if (alive) { setPerson(p); setState('ready') } })
       .catch(() => { if (alive) setState('missing') })
@@ -45,7 +57,7 @@ export function PersonPage() {
     return person.credits
       .map(([cid, role, character]) => ({ film: films.get(cid)!, role, character }))
       .filter((c) => c.film)
-  }, [person])
+  }, [person, v])
 
   const roles = useMemo(() => {
     const counts = new Map<Role, number>()
@@ -78,6 +90,9 @@ export function PersonPage() {
     ...(person?.professions ?? []).map((p) => PROFESSION[p]),
   ].filter(Boolean))].slice(0, 3)
   const lifespan = person?.born ? `${person.born}${person.died ? `–${person.died}` : ''}` : null
+  const born = bio?.birthday ? formatDate(bio.birthday) : null
+  const died = bio?.deathday ? formatDate(bio.deathday) : null
+  const longBio = (bio?.bio?.length ?? 0) > 520
 
   useDocumentMeta({
     title: person?.name ?? 'Person',
@@ -108,7 +123,7 @@ export function PersonPage() {
       {/* Header: portrait over a blurred still from their best-known film */}
       <section className="relative overflow-hidden pt-[calc(var(--header-h)+48px)] pb-12">
         {top?.posterPath && (
-          <img src={top.posterPath} alt="" aria-hidden className="absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-25" />
+          <img src={posterAt(top.posterPath, 'w185')} alt="" aria-hidden className="absolute inset-0 w-full h-full object-cover scale-125 blur-3xl opacity-25" />
         )}
         <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--velvet)_5%,transparent_100%)]" />
         <div className="shell relative flex flex-col sm:flex-row gap-8 sm:items-end">
@@ -123,7 +138,9 @@ export function PersonPage() {
             <h1 className="font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,5.6rem)] [text-wrap:balance]">{person.name}</h1>
             <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-[var(--dust)]">
               {professions.map((p) => <span key={p}>{p}</span>)}
-              {lifespan && <span className="tabular">{person.died ? lifespan : `Born ${person.born}`}</span>}
+              {born ? <span className="tabular">Born {born}{bio?.birthplace ? ` in ${bio.birthplace}` : ''}</span>
+                : lifespan && <span className="tabular">{person.died ? lifespan : `Born ${person.born}`}</span>}
+              {died && <span className="tabular">Died {died}</span>}
             </p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">
               <div>
@@ -145,6 +162,21 @@ export function PersonPage() {
           </div>
         </div>
       </section>
+
+      {bio?.bio && (
+        <section className="shell mt-4 mb-10">
+          <h2 className="section-title mb-4">Biography</h2>
+          <div className="max-w-[68ch]">
+            <p id="bio" className={`text-[16.5px] leading-[1.75] whitespace-pre-line ${longBio && !bioOpen ? 'line-clamp-5' : ''}`}>{bio.bio}</p>
+            {longBio && (
+              <button className="mt-3 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4" aria-expanded={bioOpen} aria-controls="bio" onClick={() => setBioOpen((o) => !o)}>
+                {bioOpen ? 'Show less' : 'Read more'}
+              </button>
+            )}
+            <p className="mt-3 text-[12.5px] text-[var(--dim)]">Biography from TMDB</p>
+          </div>
+        </section>
+      )}
 
       {knownFor.length > 0 && (
         <section className="shell mt-6">
@@ -172,7 +204,7 @@ export function PersonPage() {
               <li key={`${film.id}-${character ?? ''}`} className="group relative flex items-center gap-4 py-2.5 border-b border-[var(--line-lo)] transition-colors hover:bg-[var(--screen)]">
                 <span className="w-12 text-[var(--dust)] tabular shrink-0 text-right">{film.year}</span>
                 <span className="w-9 aspect-[2/3] rounded-[3px] overflow-hidden shrink-0 transition-transform duration-300 group-hover:scale-110">
-                  <Poster src={film.posterPath} title={film.title} className="w-full h-full object-cover" />
+                  <Poster src={film.posterPath} title={film.title} size="w92" className="w-full h-full object-cover" />
                 </span>
                 <span className="flex-1 min-w-0">
                   <Link to={`/movie/${film.id}`} className="block font-semibold truncate group-hover:text-[var(--tungsten)] transition-colors after:absolute after:inset-0 after:content-['']">{film.title}</Link>

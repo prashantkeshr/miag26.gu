@@ -1,5 +1,5 @@
 import type { Content, SearchIndexEntry } from '@/types'
-import { getAllContent, search } from '@/services/searchEngine'
+import { getAllContent, search, subscribeIndex } from '@/services/searchEngine'
 
 export type SortKey = 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
 
@@ -80,6 +80,8 @@ export function weighted(e: SearchIndexEntry, m = 25000) {
 }
 
 const memo = new Map<string, SearchIndexEntry[]>()
+// Derived lists depend on the whole index, which grows once the second part arrives
+subscribeIndex(() => { memo.clear(); meanRating = 0 })
 function cached(key: string, build: () => SearchIndexEntry[]) {
   if (!memo.has(key)) memo.set(key, build())
   return memo.get(key)!
@@ -192,6 +194,13 @@ export function formatRuntime(min?: number) {
 export function tmdbImg(path?: string | null, size: 'w92' | 'w185' | 'w342' | 'h632' = 'w185') {
   if (!path) return undefined
   return path.startsWith('http') ? path : `https://image.tmdb.org/t/p/${size}${path}`
+}
+
+export type PosterSize = 'w92' | 'w154' | 'w185' | 'w342' | 'w500'
+
+/** TMDB posters in the index are w500; ask for the size actually displayed. */
+export function posterAt(url: string | undefined, size: PosterSize) {
+  return url?.replace('/t/p/w500/', `/t/p/${size}/`)
 }
 
 export const initials = (name: string) =>

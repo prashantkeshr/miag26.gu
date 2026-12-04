@@ -6,27 +6,57 @@ import type {
   Provider,
   Market,
   PersonRecord,
+  PersonBio,
   CollectionRecord,
 } from '@/types'
 
 const BASE = '/data'
-const cache = new Map<string, unknown>()
+const cache = new Map<string, Promise<unknown>>()
 
-async function fetchJSON<T>(path: string): Promise<T> {
-  if (cache.has(path)) return cache.get(path) as T
-  const res = await fetch(path)
-  if (!res.ok) throw new Error(`Failed to load ${path}: ${res.status}`)
-  const data = await res.json() as T
-  cache.set(path, data)
-  return data
+/** Fetch JSON once per path; concurrent callers share the same request. Failed requests aren't cached. */
+function fetchJSON<T>(path: string): Promise<T> {
+  if (!cache.has(path)) {
+    const req = fetch(path).then((res) => {
+      if (!res.ok) throw new Error(`Failed to load ${path}: ${res.status}`)
+      return res.json() as Promise<T>
+    })
+    req.catch(() => cache.delete(path))
+    cache.set(path, req)
+  }
+  return cache.get(path) as Promise<T>
 }
 
 export async function loadManifest(): Promise<DataManifest> {
   return fetchJSON<DataManifest>(`${BASE}/manifest.json`)
 }
 
-export async function loadSearchIndex(): Promise<SearchIndexEntry[]> {
-  return fetchJSON<SearchIndexEntry[]>(`${BASE}/search/index.json`)
+interface CompactIndex {
+  v: number
+  posterPrefix: string
+  genres: string[]
+  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes] */
+  rows: [number, string, number, string, number, number, number][]
+}
+
+const normalizeTitle = (t: string) =>
+  t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
+
+/** Load one part of the search index ('core' = 8,000 most-voted films, 'rest' = the other 42,000). */
+export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndexEntry[]> {
+  const data = await fetchJSON<CompactIndex>(`${BASE}/search/${part}.json`)
+  cache.delete(`${BASE}/search/${part}.json`)
+  return data.rows.map(([num, title, year, poster, gmask, rating, votes]) => ({
+    id: `MOV-${String(num).padStart(8, '0')}`,
+    type: 'content',
+    contentType: 'movie',
+    title,
+    normalizedTitle: normalizeTitle(title),
+    year: year || undefined,
+    posterPath: poster ? (poster.startsWith('http') ? poster : data.posterPrefix + poster) : undefined,
+    genres: data.genres.filter((_, i) => gmask & (1 << i)),
+    rating: rating || undefined,
+    popularity: votes,
+  }))
 }
 
 export async function loadContent(id: string): Promise<Content> {
@@ -47,12 +77,23 @@ export async function loadMarkets(): Promise<Market[]> {
 }
 
 /** People are sharded by the last three digits of their id (nm0000138 → 138, t6193 → 193). */
+const personShard = (id: string) => id.replace(/\D/g, '').slice(-3).padStart(3, '0')
+
 export async function loadPerson(id: string): Promise<PersonRecord> {
-  const shard = id.replace(/\D/g, '').slice(-3).padStart(3, '0')
-  const people = await fetchJSON<Record<string, PersonRecord>>(`${BASE}/people/${shard}.json`)
+  const people = await fetchJSON<Record<string, PersonRecord>>(`${BASE}/people/${personShard(id)}.json`)
   const person = people[id]
   if (!person) throw new Error(`Person ${id} not found`)
   return person
+}
+
+/** Biography and dates, when TMDB has them; null otherwise. */
+export async function loadPersonBio(id: string): Promise<PersonBio | null> {
+  try {
+    const bios = await fetchJSON<Record<string, PersonBio>>(`${BASE}/people-bio/${personShard(id)}.json`)
+    return bios[id] ?? null
+  } catch {
+    return null
+  }
 }
 
 export async function loadCollections(): Promise<CollectionRecord[]> {

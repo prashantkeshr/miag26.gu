@@ -23,7 +23,7 @@ export function WideCard({ item, rank, role = 'listitem' }: WideCardProps) {
       )}
       <div className="wc-thumb relative z-[1]">
         <Link to={`/movie/${item.id}`} tabIndex={-1} aria-hidden className="block w-full h-full">
-          <Poster src={item.posterPath} title={item.title} className="w-full h-full object-cover" />
+          <Poster src={item.posterPath} title={item.title} size="w154" className="w-full h-full object-cover" />
         </Link>
         <WatchRibbon id={item.id} title={item.title} small />
       </div>

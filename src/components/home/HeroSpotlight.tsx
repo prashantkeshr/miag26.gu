@@ -104,7 +104,7 @@ export function HeroSpotlight({ picks }: { picks: SearchIndexEntry[] }) {
                   className="group w-full flex items-center gap-3.5 p-2 rounded-[10px] text-left transition-colors hover:bg-white/10"
                 >
                   <span className="w-[52px] aspect-[2/3] rounded-[4px] overflow-hidden shrink-0 transition-transform duration-500 group-hover:scale-105">
-                    <Poster src={f.posterPath} title={f.title} className="w-full h-full object-cover" />
+                    <Poster src={f.posterPath} title={f.title} size="w154" className="w-full h-full object-cover" />
                   </span>
                   <span className="min-w-0">
                     <span className="block font-semibold text-[15px] leading-snug line-clamp-2">{f.title}</span>

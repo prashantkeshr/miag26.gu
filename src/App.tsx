@@ -4,8 +4,8 @@ import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
 import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
-import { loadSearchIndex, loadMarkets } from '@/services/dataLoader'
-import { initSearchEngine } from '@/services/searchEngine'
+import { loadSearchPart, loadMarkets } from '@/services/dataLoader'
+import { initSearchEngine, extendSearchEngine } from '@/services/searchEngine'
 import { useThemeSync } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
 
@@ -53,8 +53,13 @@ function AppShell() {
   useThemeSync()
 
   useEffect(() => {
-    Promise.all([loadSearchIndex(), loadMarkets().catch(() => [] as Market[])])
-      .then(([index, mks]) => { initSearchEngine(index); setMarkets(mks) })
+    // Start on the 8,000 most-voted films, then fold in the other 42,000 in the background
+    Promise.all([loadSearchPart('core'), loadMarkets().catch(() => [] as Market[])])
+      .then(([core, mks]) => {
+        initSearchEngine(core)
+        setMarkets(mks)
+        loadSearchPart('rest').then(extendSearchEngine).catch((e) => console.error('Failed to load the full catalogue:', e))
+      })
       .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]) })
       .finally(() => setReady(true))
   }, [])
@@ -67,7 +72,7 @@ function AppShell() {
           <div className="mt-6 mx-auto w-40 h-[3px] rounded-full bg-[var(--seat)] overflow-hidden">
             <div className="h-full w-1/3 bg-[var(--tungsten)] rounded-full" style={{ animation: 'loader 1.1s var(--ease-io) infinite' }} />
           </div>
-          <p className="mt-4 text-[13px] text-[var(--dust)]">Loading 50,000 films</p>
+          <p className="mt-4 text-[13px] text-[var(--dust)]">Loading films</p>
         </div>
       </div>
     )

@@ -6,11 +6,13 @@ import { WideCard } from '@/components/content/WideCard'
 import { byIds } from '@/services/catalog'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 export function WatchlistPage() {
   const { prefs } = usePreferences()
   const [view, setView] = useState<'grid' | 'list'>('grid')
-  const items = useMemo(() => byIds(prefs.watchlist), [prefs.watchlist])
+  const v = useCatalogVersion()
+  const items = useMemo(() => byIds(prefs.watchlist), [prefs.watchlist, v])
   useDocumentMeta({ title: 'Your watchlist' })
 
   return (

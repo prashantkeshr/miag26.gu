@@ -78,6 +78,9 @@ SOURCE_DEFS = {
 }
 
 
+POSTER_PREFIX = 'https://image.tmdb.org/t/p/w500'
+SEARCH_CORE = 8000
+
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def normalize(text: str) -> str:
@@ -344,6 +347,31 @@ def write_people(all_content: list, people: dict) -> None:
         _write(MOVI_DATA / 'people' / f'{key}.json', recs)
     PEOPLE_WRITTEN[0] = len(out)
     log.info(f'  {len(out):,} people in {len(shards)} shards')
+    write_bios(out)
+
+
+def write_bios(people: dict) -> None:
+    """people-bio/{shard}.json: {personId: {bio, birthday, deathday, birthplace}} from Phase 6 (TMDB person details)."""
+    ids_path = CACHE_ROOT / 'person_tmdb_ids.json'
+    if not ids_path.exists():
+        log.info('  no person_tmdb_ids.json yet: skipping biographies (run build_phase6_people.py)')
+        return
+    tmdb_ids = json.loads(ids_path.read_text(encoding='utf-8'))
+    shards: dict[str, dict] = defaultdict(dict)
+    n = 0
+    for pid in people:
+        t = tmdb_ids.get(pid)
+        path = CACHE_ROOT / 'tmdb_people' / f'{t}.json' if t else None
+        if not path or not path.exists():
+            continue
+        d = json.loads(path.read_text(encoding='utf-8'))
+        rec = {k: d[k] for k in ('bio', 'birthday', 'deathday', 'birthplace') if d.get(k)}
+        if rec:
+            shards[person_shard(pid)][pid] = rec
+            n += 1
+    for key, recs in shards.items():
+        _write(MOVI_DATA / 'people-bio' / f'{key}.json', recs)
+    log.info(f'  {n:,} biographies in {len(shards)} shards')
 
 
 def write_collections(all_content: list) -> int:
@@ -369,21 +397,6 @@ def write_collections(all_content: list) -> int:
     _write(MOVI_DATA / 'collections' / 'index.json', cols)
     log.info(f'  {len(cols):,} collections with 2+ films')
     return len(cols)
-
-
-def to_search_entry(c: dict) -> dict:
-    return {
-        'id':              c['id'],
-        'type':            'content',
-        'title':           c['title'],
-        'normalizedTitle': normalize(c['title']),
-        'year':            c['year'] or None,
-        'contentType':     'movie',
-        'posterPath':      c.get('posterPath'),
-        'genres':          c.get('genres') or [],
-        'rating':          c.get('rating'),
-        'popularity':      c.get('popularity') or 0,
-    }
 
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
@@ -448,12 +461,27 @@ def main():
         _write(MOVI_DATA / 'content' / f'{key}.json', movies)
     log.info(f'  {len(shards)} shard files written')
 
-    # Build search index (top 50K by popularity)
-    log.info('Building search index (top 50K by IMDb votes)…')
-    sorted_content = sorted(all_content, key=lambda c: c.get('popularity') or 0, reverse=True)
-    search_index = [to_search_entry(c) for c in sorted_content[:50000]]
-    _write(MOVI_DATA / 'search' / 'index.json', search_index)
-    log.info(f'  {len(search_index):,} entries written')
+    # Search index: compact rows, split so the app can start on the most-voted films and stream the rest
+    log.info('Building search index (core + rest)…')
+    sorted_content = sorted(all_content, key=lambda c: c.get('popularity') or 0, reverse=True)[:50000]
+    search_index = sorted_content
+    genres = sorted({g for c in sorted_content for g in (c.get('genres') or [])})
+    gbit = {g: 1 << i for i, g in enumerate(genres)}
+
+    def row(c):
+        poster = c.get('posterPath') or ''
+        if poster.startswith(POSTER_PREFIX):
+            poster = poster[len(POSTER_PREFIX):]
+        return [int(c['id'].split('-')[1]), c['title'], c['year'] or 0, poster,
+                sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0]
+
+    for name, part in (('core', sorted_content[:SEARCH_CORE]), ('rest', sorted_content[SEARCH_CORE:])):
+        _write(MOVI_DATA / 'search' / f'{name}.json',
+               {'v': 1, 'posterPrefix': POSTER_PREFIX, 'genres': genres, 'rows': [row(c) for c in part]})
+    old_index = MOVI_DATA / 'search' / 'index.json'
+    if old_index.exists():
+        old_index.unlink()
+    log.info(f'  {len(sorted_content):,} entries: core {min(SEARCH_CORE, len(sorted_content)):,} + rest')
 
     # Write manifest
     with_poster   = sum(1 for c in all_content if c.get('posterPath'))
@@ -484,8 +512,8 @@ def main():
         },
         'searchIndexes': {
             'main': {
-                'path': 'data/search/index.json',
-                'type': 'fuse',
+                'path': ['data/search/core.json', 'data/search/rest.json'],
+                'type': 'compact-rows',
                 'entryCount': len(search_index),
                 'lastUpdated': date.today().isoformat(),
             }

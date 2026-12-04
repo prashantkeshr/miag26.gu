@@ -1,7 +1,7 @@
 // Post-build: give GitHub Pages a real HTML file for each route so deep links return 200
 // with their own <title>/description (Pages serves /movie/X from movie/X.html), write
 // 404.html as the SPA fallback for everything else, and generate sitemap.xml.
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const SITE = 'https://movi.guru'
@@ -12,6 +12,16 @@ const TOP_SERIES = 600
 const shell = readFileSync(join(DIST, 'index.html'), 'utf8')
 const read = (p) => JSON.parse(readFileSync(join(DIST, 'data', p), 'utf8'))
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// Search index rows: [idNumber, title, year, posterPath, genreBitmask, rating, votes]
+function readIndex() {
+  return ['core', 'rest'].flatMap((part) => {
+    const { posterPrefix, rows } = read(`search/${part}.json`)
+    return rows.map(([n, title, year, poster, , rating, votes]) => ({
+      id: `MOV-${String(n).padStart(8, '0')}`, title, year, rating, votes,
+      posterPath: poster ? posterPrefix + poster : undefined,
+    }))
+  })
+}
 const clip = (s, n = 160) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s)
 
 function page(path, { title, description, image }) {
@@ -44,7 +54,8 @@ for (const [path, [title, description]] of Object.entries(STATIC)) {
 }
 
 // Films: titles from the search index, plots from the content shards
-const index = read('search/index.json').slice(0, TOP_FILMS)
+const fullIndex = readIndex()
+const index = fullIndex.slice(0, TOP_FILMS)
 const shards = new Map()
 for (const e of index) {
   const key = e.id.split('-')[1].slice(0, 5)
@@ -63,7 +74,7 @@ for (const e of index) {
 
 // Film series
 const series = existsSync(join(DIST, 'data', 'collections', 'index.json')) ? read('collections/index.json') : []
-const byId = new Map(read('search/index.json').map((e) => [e.id, e]))
+const byId = new Map(fullIndex.map((e) => [e.id, e]))
 for (const s of series.slice(0, TOP_SERIES)) {
   const name = s.name.replace(/\s+Collection$/i, '')
   const first = byId.get(s.parts[0])
@@ -74,6 +85,36 @@ for (const s of series.slice(0, TOP_SERIES)) {
   }))
 }
 
+// People with the most films on the site
+const TOP_PEOPLE = 3000
+const peopleDir = join(DIST, 'data', 'people')
+let nPeople = 0
+if (existsSync(peopleDir)) {
+  const all = []
+  for (const f of readdirSync(peopleDir)) {
+    for (const p of Object.values(JSON.parse(readFileSync(join(peopleDir, f), 'utf8')))) {
+      all.push({ p, n: new Set(p.credits.map((c) => c[0])).size })
+    }
+  }
+  all.sort((a, b) => b.n - a.n)
+  const bios = new Map()
+  for (const { p, n } of all.slice(0, TOP_PEOPLE)) {
+    const shard = p.id.replace(/\D/g, '').slice(-3).padStart(3, '0')
+    if (!bios.has(shard)) {
+      const bp = join(DIST, 'data', 'people-bio', `${shard}.json`)
+      bios.set(shard, existsSync(bp) ? JSON.parse(readFileSync(bp, 'utf8')) : {})
+    }
+    const bio = bios.get(shard)[p.id]?.bio
+    const best = p.credits.map((c) => byId.get(c[0])).filter(Boolean).sort((a, b) => b.votes - a.votes)[0]
+    urls.push(page(`/person/${p.id}`, {
+      title: `${p.name} — MOVI.GURU`,
+      description: clip(bio || `${p.name}: ${n} films on MOVI.GURU${best ? `, including ${best.title} (${best.year})` : ''}.`),
+      image: p.photo ? `https://image.tmdb.org/t/p/h632${p.photo}` : undefined,
+    }))
+    nPeople++
+  }
+}
+
 writeFileSync(join(DIST, '404.html'), shell)
 const today = new Date().toISOString().slice(0, 10)
 writeFileSync(join(DIST, 'sitemap.xml'),
@@ -81,4 +122,4 @@ writeFileSync(join(DIST, 'sitemap.xml'),
   urls.map((u) => `  <url><loc>${SITE}${u}</loc><lastmod>${today}</lastmod></url>`).join('\n') +
   `\n</urlset>\n`)
 
-console.log(`prerender: ${urls.length} pages (${index.length} films, ${Math.min(series.length, TOP_SERIES)} series), 404.html, sitemap.xml`)
+console.log(`prerender: ${urls.length} pages (${index.length} films, ${Math.min(series.length, TOP_SERIES)} series, ${nPeople} people), 404.html, sitemap.xml`)

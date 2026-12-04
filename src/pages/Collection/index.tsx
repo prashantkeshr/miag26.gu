@@ -6,12 +6,14 @@ import { CollectionTile, seriesName, useCollections } from '@/components/content
 import { Rail } from '@/components/content/Rail'
 import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 export function CollectionPage() {
   const { id } = useParams<{ id: string }>()
   const all = useCollections()
   const col = all.find((c) => c.id === id)
-  const films = useMemo(() => (col ? byIds(col.parts) : []), [col])
+  const v = useCatalogVersion()
+  const films = useMemo(() => (col ? byIds(col.parts) : []), [col, v])
   const name = col ? seriesName(col.name) : ''
   const rated = films.filter((f) => f.rating)
   const avg = rated.length ? rated.reduce((s, f) => s + (f.rating ?? 0), 0) / rated.length : 0
@@ -41,7 +43,7 @@ export function CollectionPage() {
         {/* Strip of every poster in the series, behind the title */}
         <div className="absolute inset-0 flex gap-2 opacity-20 blur-[2px] scale-105" aria-hidden>
           {films.slice(0, 8).map((f) => (
-            <span key={f.id} className="flex-1 min-w-0"><Poster src={f.posterPath} title={f.title} className="w-full h-full object-cover" /></span>
+            <span key={f.id} className="flex-1 min-w-0"><Poster src={f.posterPath} title={f.title} size="w185" className="w-full h-full object-cover" /></span>
           ))}
         </div>
         <div className="absolute inset-0 bg-[linear-gradient(0deg,var(--velvet)_8%,color-mix(in_srgb,var(--velvet)_60%,transparent)_100%)]" />

@@ -2,12 +2,14 @@ import { useMemo, useState } from 'react'
 import { WideCard } from '@/components/content/WideCard'
 import { browse, genreLabel } from '@/services/catalog'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 const CHART_GENRES = ['', 'Drama', 'Crime', 'Action', 'Adventure', 'Comedy', 'Sci-Fi', 'Animation', 'Thriller', 'Romance', 'Horror', 'War', 'Western']
 
 export function TopPage() {
   const [genre, setGenre] = useState('')
-  const list = useMemo(() => browse({ genres: genre ? [genre] : [], sort: 'top' }).slice(0, 250), [genre])
+  const v = useCatalogVersion()
+  const list = useMemo(() => browse({ genres: genre ? [genre] : [], sort: 'top' }).slice(0, 250), [genre, v])
   const heading = genre ? `Top 250 ${genreLabel(genre)} films` : 'Top 250 films'
   useDocumentMeta({ title: heading, description: 'The highest-ranked films on MOVI.GURU, weighted by rating and number of votes.' })
 

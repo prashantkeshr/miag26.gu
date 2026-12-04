@@ -9,11 +9,12 @@ import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Poster } from '@/components/ui/Poster'
 import {
   browse, topRanked, mostVoted, newReleases, hiddenGems, postersFor, byIds,
-  MOODS, DECADES, genreLabel,
+  MOODS, DECADES, genreLabel, posterAt,
 } from '@/services/catalog'
 import { CollectionTile, useCollections } from '@/components/content/CollectionTile'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 const POSTER_W = 'clamp(140px, 42vw, 196px)'
 const SHELF_GENRES = ['Action', 'Comedy', 'Drama', 'Thriller', 'Sci-Fi', 'Horror', 'Romance', 'Crime', 'Animation', 'Documentary']
@@ -43,7 +44,8 @@ function RankRail({ items }: { items: SearchIndexEntry[] }) {
 
 function GenreShelf() {
   const [genre, setGenre] = useState(SHELF_GENRES[0])
-  const items = useMemo(() => browse({ genres: [genre], sort: 'top' }).slice(0, 20), [genre])
+  const v = useCatalogVersion()
+  const items = useMemo(() => browse({ genres: [genre], sort: 'top' }).slice(0, 20), [genre, v])
   return (
     <section className="shell mt-20">
       <SectionHeader title="Browse by genre" href={`/discover?genre=${encodeURIComponent(genre)}`} />
@@ -67,7 +69,7 @@ function MoodTiles() {
         {MOODS.map((m) => (
           <Link key={m.id} to={`/discover?mood=${m.id}`} className="tile group h-[150px] p-5 flex flex-col justify-end bg-[var(--screen)] border border-[var(--line-lo)] hover:border-[var(--tungsten)] transition-colors duration-300">
             <span className="tile-art" aria-hidden>
-              {postersFor({ mood: m.id }, 3).map((p) => <img key={p.id} src={p.posterPath} alt="" loading="lazy" />)}
+              {postersFor({ mood: m.id }, 3).map((p) => <img key={p.id} src={posterAt(p.posterPath, 'w185')} alt="" loading="lazy" />)}
             </span>
             <span className="absolute inset-0 -z-[1] bg-[linear-gradient(90deg,var(--screen)_48%,transparent_85%)]" aria-hidden />
             <span className="font-display font-extrabold text-[26px] leading-none group-hover:text-[var(--tungsten)] transition-colors">{m.label}</span>
@@ -130,12 +132,14 @@ export function HomePage() {
     description: 'Browse 50,000 films by genre, decade and mood. See ratings, top charts, cast, trailers and where to stream.',
   })
 
+  const v = useCatalogVersion()
+  // The spotlight keeps its first picks so the hero doesn't swap films under the reader
   const spotlight = useMemo(() => newReleases(6), [])
-  const top10 = useMemo(() => topRanked(10), [])
-  const fanFavourites = useMemo(() => mostVoted(20), [])
-  const fresh = useMemo(() => newReleases(14).slice(6, 12), [])
-  const gems = useMemo(() => hiddenGems(6), [])
-  const recent = useMemo(() => byIds(prefs.recentlyViewed), [prefs.recentlyViewed])
+  const top10 = useMemo(() => topRanked(10), [v])
+  const fanFavourites = useMemo(() => mostVoted(20), [v])
+  const fresh = useMemo(() => newReleases(14).slice(6, 12), [v])
+  const gems = useMemo(() => hiddenGems(6), [v])
+  const recent = useMemo(() => byIds(prefs.recentlyViewed), [prefs.recentlyViewed, v])
 
   return (
     <main className="page-enter">

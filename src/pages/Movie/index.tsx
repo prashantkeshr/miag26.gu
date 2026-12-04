@@ -12,6 +12,7 @@ import { Poster } from '@/components/ui/Poster'
 import { TrailerModal } from '@/components/ui/Modal'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 const LANG: Record<string, string> = {
   en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali',
@@ -103,7 +104,8 @@ export function MoviePage() {
   const { prefs, setPrefs, toggleWatchlist, toggleFavorite, addRecentlyViewed } = usePreferences()
   const collections = useCollections()
   const series = film?.collection ? collections.find((c) => c.id === film.collection!.id) : undefined
-  const seriesFilms = useMemo(() => (series ? byIds(series.parts) : []), [series])
+  const v = useCatalogVersion()
+  const seriesFilms = useMemo(() => (series ? byIds(series.parts) : []), [series, v])
   const sections = useMemo(() => ALL_SECTIONS.filter((s) => s.id !== 'series' || seriesFilms.length), [seriesFilms.length])
   const sectionIds = useMemo(() => sections.map((s) => s.id), [sections])
   const active = useActiveSection(sectionIds, film)
@@ -119,7 +121,7 @@ export function MoviePage() {
     return () => { alive = false }
   }, [id, addRecentlyViewed])
 
-  const more = useMemo(() => (film ? related(film, 18) : []), [film])
+  const more = useMemo(() => (film ? related(film, 18) : []), [film, v])
   const imdb = film?.ratings?.find((r) => r.source === 'IMDb')
   const tmdb = film?.ratings?.find((r) => r.source === 'TMDB')
   const imdbUrl = film?.externalIds?.find((e) => e.source === 'imdb')?.url
@@ -182,7 +184,7 @@ export function MoviePage() {
 
         <div className="shell relative pt-32 pb-12 flex flex-col md:flex-row gap-8 md:gap-12 items-start md:items-end">
           <div className="w-[150px] md:w-[240px] shrink-0 aspect-[2/3] rounded-[var(--r-poster)] overflow-hidden shadow-[0_30px_60px_-10px_rgba(0,0,0,0.8)] relative swap-enter">
-            <Poster src={film.posterPath} title={film.title} className="w-full h-full object-cover" eager />
+            <Poster src={film.posterPath} title={film.title} size="w500" className="w-full h-full object-cover" eager />
           </div>
 
           <div className="flex-1 min-w-0 swap-enter" style={{ animationDelay: '80ms' }}>

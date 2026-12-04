@@ -9,7 +9,8 @@ const ENDPOINTS = [
   { method: 'GET', path: '/data/collections/index.json', desc: 'Film series, parts in release order' },
   { method: 'GET', path: '/data/v1/providers/index.json', desc: 'Streaming providers' },
   { method: 'GET', path: '/data/v1/markets/index.json', desc: 'Supported countries' },
-  { method: 'GET', path: '/data/search/index.json', desc: 'Search index: 50,000 films with title, year, genres, rating and votes (large)' },
+  { method: 'GET', path: '/data/search/core.json', desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes]' },
+  { method: 'GET', path: '/data/search/rest.json', desc: 'Search index, the other 42,000 films (same row format)' },
 ]
 
 const QUICK_START = `// A film lives in the shard named by the first five digits of its id

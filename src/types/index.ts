@@ -160,6 +160,14 @@ export interface PersonRecord {
   credits: [string, PersonRole['role'], string?][]
 }
 
+/** TMDB person details from /data/people-bio/{shard}.json (only for people with 3+ films) */
+export interface PersonBio {
+  bio?: string
+  birthday?: string
+  deathday?: string
+  birthplace?: string
+}
+
 /** A film series from /data/collections/index.json; parts are content ids in release order */
 export interface CollectionRecord {
   id: string

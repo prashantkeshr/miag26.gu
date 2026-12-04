@@ -19,9 +19,32 @@ const FUSE_OPTIONS: IFuseOptions<SearchIndexEntry> = {
   ignoreLocation: true,
 }
 
+let version = 0
+const listeners = new Set<() => void>()
+
+function bump() {
+  version++
+  listeners.forEach((l) => l())
+}
+
 export function initSearchEngine(data: SearchIndexEntry[]) {
   indexData = data
   fuse = new Fuse(data, FUSE_OPTIONS)
+  bump()
+}
+
+/** Add more films after start-up (the index loads in two parts); subscribers recompute. */
+export function extendSearchEngine(more: SearchIndexEntry[]) {
+  const seen = new Set(indexData.map((e) => e.id))
+  indexData = [...indexData, ...more.filter((e) => !seen.has(e.id))]
+  fuse = new Fuse(indexData, FUSE_OPTIONS)
+  bump()
+}
+
+export const getIndexVersion = () => version
+export function subscribeIndex(fn: () => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
 }
 
 function normalize(text: string): string {

@@ -8,6 +8,7 @@ import {
   browse, genreCounts, genreLabel, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
 const PAGE = 48
 const RATINGS = [0, 6, 7, 8]
@@ -34,12 +35,13 @@ export function BrowsePage() {
   const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'popular')
   const view = params.get('view') === 'list' ? 'list' : 'grid'
 
+  const v = useCatalogVersion()
   const genreKey = genres.join(',')
   const results = useMemo(
     () => browse({ q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort }),
-    [q, genreKey, decade, mood, minRating, sort],
+    [q, genreKey, decade, mood, minRating, sort, v],
   )
-  const counts = useMemo(genreCounts, [])
+  const counts = useMemo(() => genreCounts(), [v])
 
   useEffect(() => { setShown(PAGE); setDrawer(false) }, [params])
 

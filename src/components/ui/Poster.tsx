@@ -1,14 +1,17 @@
 import { useState } from 'react'
+import { posterAt, type PosterSize } from '@/services/catalog'
 
 interface PosterProps {
   src?: string
   title: string
   className?: string
   eager?: boolean
+  /** TMDB width to load; cards default to w342 (2x for ~170px), thumbnails w154, the movie hero w500 */
+  size?: PosterSize
 }
 
 /** Poster image that falls back to a typeset title card when the image is missing or fails. */
-export function Poster({ src, title, className = '', eager }: PosterProps) {
+export function Poster({ src, title, className = '', eager, size = 'w342' }: PosterProps) {
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
@@ -24,7 +27,7 @@ export function Poster({ src, title, className = '', eager }: PosterProps) {
 
   return (
     <img
-      src={src}
+      src={posterAt(src, size)}
       alt={`${title} poster`}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"

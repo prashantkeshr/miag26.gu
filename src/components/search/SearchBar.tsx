@@ -148,7 +148,7 @@ export function SearchBar({
                   className={`w-full flex items-center gap-3.5 px-3 py-2 text-left transition-colors ${i === active ? 'bg-[var(--seat)]' : ''}`}
                 >
                   <span className="w-9 aspect-[2/3] rounded-[4px] overflow-hidden shrink-0 bg-[var(--seat)]">
-                    <Poster src={item.posterPath} title={item.title} className="w-full h-full object-cover" />
+                    <Poster src={item.posterPath} title={item.title} size="w92" className="w-full h-full object-cover" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] font-semibold truncate">{item.title}</span>
