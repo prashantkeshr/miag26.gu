@@ -407,6 +407,53 @@ def write_streaming(films: list) -> None:
         log.info(f'  streaming {mk}: {len(providers)} providers')
 
 
+def write_search(all_content: list) -> list:
+    """search/core.json + rest.json (compact rows, most-voted first, so the app starts on core and streams
+    the rest), search/aka.json (original titles) and search/streaming-*.json. Returns the indexed films."""
+    log.info('Building search index (core + rest)…')
+    sorted_content = sorted(all_content, key=lambda c: c.get('popularity') or 0, reverse=True)[:50000]
+    genres = sorted({g for c in sorted_content for g in (c.get('genres') or [])})
+    gbit = {g: 1 << i for i, g in enumerate(genres)}
+
+    def row(c):
+        poster = c.get('posterPath') or ''
+        if poster.startswith(POSTER_PREFIX):
+            poster = poster[len(POSTER_PREFIX):]
+        # [id number, title, year, poster, genre bits, rating, votes, language, up to 3 countries "US GB"]
+        return [int(c['id'].split('-')[1]), c['title'], c['year'] or 0, poster,
+                sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0,
+                (c.get('languages') or [''])[0], ' '.join((c.get('countries') or [])[:3])]
+
+    for name, part in (('core', sorted_content[:SEARCH_CORE]), ('rest', sorted_content[SEARCH_CORE:])):
+        _write(MOVI_DATA / 'search' / f'{name}.json',
+               {'v': 2, 'posterPrefix': POSTER_PREFIX, 'genres': genres, 'rows': [row(c) for c in part]})
+    old_index = MOVI_DATA / 'search' / 'index.json'
+    if old_index.exists():
+        old_index.unlink()
+    log.info(f'  {len(sorted_content):,} entries: core {min(SEARCH_CORE, len(sorted_content)):,} + rest')
+    write_aka(sorted_content)
+    write_streaming(sorted_content)
+    return sorted_content
+
+
+def write_aka(films: list) -> None:
+    """search/aka.json: original titles that differ from the English one ("Sen to Chihiro no kamikakushi",
+    "La vita è bella"), so they're searchable. Rows: [id number, original title]."""
+    key = lambda t: re.sub(r'[^\w]+', ' ', normalize(t or '')).strip()
+    rows = [[int(c['id'].split('-')[1]), c['originalTitle']] for c in films
+            if c.get('originalTitle') and key(c['originalTitle']) != key(c['title'])]
+    _write(MOVI_DATA / 'search' / 'aka.json', {'v': 1, 'rows': rows})
+    log.info(f'  aka: {len(rows):,} original titles')
+
+
+def load_written_content() -> list:
+    """Every film in the content shards already written to public/data (for --search-only)."""
+    films = []
+    for path in sorted((MOVI_DATA / 'content').glob('*.json')):
+        films.extend(json.loads(path.read_text(encoding='utf-8')))
+    return films
+
+
 def write_bios(people: dict) -> None:
     """people-bio/{shard}.json: {personId: {bio, birthday, deathday, birthplace}} from Phase 6 (TMDB person details)."""
     ids_path = CACHE_ROOT / 'person_tmdb_ids.json'
@@ -462,6 +509,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--limit', type=int, default=None,
                         help='Hard cap on input rows (preserves input order)')
+    parser.add_argument('--search-only', action='store_true',
+                        help='Rebuild only the search files (index, aka, streaming) from the content shards '
+                             'already in public/data: minutes instead of a full compile')
     parser.add_argument('--top', type=int, default=None,
                         help='Keep top-N by IMDb votes (sorted). '
                              'Use --top 50000 for a ~40MB slim deploy build.')
@@ -470,6 +520,14 @@ def main():
     log.info('=' * 60)
     log.info('MOVI compile: data-builder output → frontend static data')
     log.info('=' * 60)
+
+    if args.search_only:
+        log.info(f'Reading content shards from {MOVI_DATA / "content"} …')
+        films = load_written_content()
+        log.info(f'  {len(films):,} films')
+        write_search(films)
+        log.info('SEARCH FILES REBUILT')
+        return
 
     # Load movies shard
     shard_path = OUTPUT_DIR / 'movies' / '00.json'
@@ -523,29 +581,7 @@ def main():
         _write(MOVI_DATA / 'content' / f'{key}.json', movies)
     log.info(f'  {len(shards)} shard files written')
 
-    # Search index: compact rows, split so the app can start on the most-voted films and stream the rest
-    log.info('Building search index (core + rest)…')
-    sorted_content = sorted(all_content, key=lambda c: c.get('popularity') or 0, reverse=True)[:50000]
-    search_index = sorted_content
-    genres = sorted({g for c in sorted_content for g in (c.get('genres') or [])})
-    gbit = {g: 1 << i for i, g in enumerate(genres)}
-
-    def row(c):
-        poster = c.get('posterPath') or ''
-        if poster.startswith(POSTER_PREFIX):
-            poster = poster[len(POSTER_PREFIX):]
-        return [int(c['id'].split('-')[1]), c['title'], c['year'] or 0, poster,
-                sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0,
-                (c.get('languages') or [''])[0]]
-
-    for name, part in (('core', sorted_content[:SEARCH_CORE]), ('rest', sorted_content[SEARCH_CORE:])):
-        _write(MOVI_DATA / 'search' / f'{name}.json',
-               {'v': 1, 'posterPrefix': POSTER_PREFIX, 'genres': genres, 'rows': [row(c) for c in part]})
-    old_index = MOVI_DATA / 'search' / 'index.json'
-    if old_index.exists():
-        old_index.unlink()
-    log.info(f'  {len(sorted_content):,} entries: core {min(SEARCH_CORE, len(sorted_content)):,} + rest')
-    write_streaming(sorted_content)
+    search_index = write_search(all_content)
 
     # Write manifest
     with_poster   = sum(1 for c in all_content if c.get('posterPath'))

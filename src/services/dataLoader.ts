@@ -35,8 +35,8 @@ interface CompactIndex {
   v: number
   posterPrefix: string
   genres: string[]
-  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language] */
-  rows: [number, string, number, string, number, number, number, string?][]
+  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language, countries "US GB"] */
+  rows: [number, string, number, string, number, number, number, string?, string?][]
 }
 
 const normalizeTitle = (t: string) =>
@@ -46,7 +46,7 @@ const normalizeTitle = (t: string) =>
 export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactIndex>(`${BASE}/search/${part}.json`)
   cache.delete(`${BASE}/search/${part}.json`)
-  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language]) => ({
+  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language, countries]) => ({
     id: `MOV-${String(num).padStart(8, '0')}`,
     type: 'content',
     contentType: 'movie',
@@ -58,7 +58,14 @@ export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndex
     rating: rating || undefined,
     popularity: votes,
     language: language || undefined,
+    countries: countries ? countries.split(' ') : undefined,
   }))
+}
+
+/** Original titles that differ from the English one, [film id, title]. Loaded on first use of search. */
+export async function loadAka(): Promise<[string, string][]> {
+  const data = await fetchJSON<{ rows: [number, string][] }>(`${BASE}/search/aka.json`)
+  return data.rows.map(([num, title]) => [`MOV-${String(num).padStart(8, '0')}`, title])
 }
 
 /** Most-credited 20,000 people, for name search. Loaded on first use of the search box. */

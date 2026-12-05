@@ -297,6 +297,10 @@ export interface SearchIndexEntry {
   popularity?: number
   /** primary language code, e.g. 'hi' */
   language?: string
+  /** production countries (ISO codes, up to 3), e.g. ['US', 'GB'] */
+  countries?: string[]
+  /** original title when it differs, e.g. 'Sen to Chihiro no kamikakushi' (set once search/aka.json loads) */
+  aka?: string
 }
 
 /** Row of the people search index (most-credited 20,000 people) */

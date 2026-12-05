@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { PersonHit } from '@/types'
 import { ensurePeople, searchPeople } from '@/services/peopleSearch'
+import { ensureAka } from '@/services/searchEngine'
 import { Avatar } from '@/components/ui/Avatar'
 import { LayoutGrid, List, SlidersHorizontal, X } from 'lucide-react'
 import { PosterCard } from '@/components/content/PosterCard'
 import { WideCard } from '@/components/content/WideCard'
 import { SearchBar } from '@/components/search/SearchBar'
 import {
-  browse, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
+  browse, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
 import { loadStreaming } from '@/services/dataLoader'
 import { usePreferences } from '@/hooks/usePreferences'
@@ -41,6 +42,7 @@ export function BrowsePage() {
   const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'popular')
   const view = params.get('view') === 'list' ? 'list' : 'grid'
   const lang = params.get('lang') ?? ''
+  const country = params.get('country') ?? ''
   const on = params.get('on') ?? ''
   const { prefs } = usePreferences()
 
@@ -60,6 +62,7 @@ export function BrowsePage() {
     let alive = true
     if (!q) { setPeopleHits([]); return }
     ensurePeople().then(() => { if (alive) setPeopleHits(searchPeople(q, 8)) })
+    ensureAka()  // original titles: results recompute when they arrive
     return () => { alive = false }
   }, [q])
 
@@ -67,13 +70,14 @@ export function BrowsePage() {
   const genreKey = genres.join(',')
   const results = useMemo(
     () => browse({
-      q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined,
+      q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined,
       only: onIds, onlyKey: onIds ? `${streaming?.market}:${on}` : undefined,
     }),
-    [q, genreKey, decade, mood, minRating, sort, lang, onIds, streaming?.market, on, v],
+    [q, genreKey, decade, mood, minRating, sort, lang, country, onIds, streaming?.market, on, v],
   )
   const counts = useMemo(() => genreCounts(), [v])
   const languages = useMemo(() => languageCounts().slice(0, 14), [v])
+  const countries = useMemo(() => countryCounts().slice(0, 16), [v])
 
   useEffect(() => { setShown(PAGE); setDrawer(false) }, [params])
 
@@ -93,11 +97,13 @@ export function BrowsePage() {
   const heading = (() => {
     if (q) return `Results for “${q}”`
     const tongue = lang ? `${languageName(lang)} ` : ''
-    if (on) return tongue ? `${tongue}films on ${on}` : `Streaming on ${on}`
+    const from = country ? ` from ${countryName(country)}` : ''
+    if (on) return tongue || from ? `${tongue}${tongue ? 'films' : 'Films'}${from} on ${on}` : `Streaming on ${on}`
     if (moodObj) return moodObj.label
-    const era = decadeObj ? (decadeObj.id === 'golden' ? ' before 1960' : ` from the ${decadeObj.label}`) : ''
-    if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} films${era}`
-    if (tongue || era) return `${tongue ? `${tongue}films` : 'Films'}${era}`
+    // "Thriller films from South Korea in the 2010s"; without a country, "… from the 2010s"
+    const era = decadeObj ? (decadeObj.id === 'golden' ? ' before 1960' : ` ${from ? 'in' : 'from'} the ${decadeObj.label}`) : ''
+    if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} films${from}${era}`
+    if (tongue || from || era) return `${tongue ? `${tongue}films` : 'Films'}${from}${era}`
     return sort === 'newest' ? 'Newest releases' : sort === 'rating' ? 'Highest rated films' : 'All films'
   })()
 
@@ -109,6 +115,7 @@ export function BrowsePage() {
     moodObj && { label: moodObj.label, clear: () => set('mood', null) },
     minRating > 0 && { label: `Rated ${minRating}+`, clear: () => set('min', null) },
     lang && { label: languageName(lang), clear: () => set('lang', null) },
+    country && { label: countryName(country), clear: () => set('country', null) },
     on && { label: `On ${on}`, clear: () => set('on', null) },
   ].filter(Boolean) as { label: string; clear: () => void }[]
 
@@ -142,6 +149,15 @@ export function BrowsePage() {
           {languages.map(([code, n]) => (
             <button key={code} className="chip !h-8 !px-3" aria-pressed={lang === code} onClick={() => set('lang', lang === code ? null : code)}>
               {languageName(code)} <span className="opacity-50 tabular text-[11px]">{n.toLocaleString()}</span>
+            </button>
+          ))}
+        </div>
+      </FilterGroup>
+      <FilterGroup title="Country">
+        <div className="flex flex-wrap gap-1.5">
+          {countries.map(([code, n]) => (
+            <button key={code} className="chip !h-8 !px-3" aria-pressed={country === code} onClick={() => set('country', country === code ? null : code)}>
+              {countryName(code)} <span className="opacity-50 tabular text-[11px]">{n.toLocaleString()}</span>
             </button>
           ))}
         </div>

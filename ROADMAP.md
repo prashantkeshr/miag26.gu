@@ -35,13 +35,16 @@ Last updated 2026-12-04.
 
 ## Backlog plan
 
-Batch A — one recompile, then `publish-data.mjs` (next up):
-1. [ ] **Trailers**: the Phase 3 run over the remaining low-vote films finishes on its own (~5% have trailers).
-2. [ ] **Country filter** on Discover: add a production-country column to the search rows; a "Country" filter group
-   like Language.
-3. [ ] **Alternative titles in search**: a lazily loaded `search/aka.json` (original-language and well-known
-   alternative titles, deduplicated, top films first) matched with the same word-prefix and typo rules, so
-   "Sen to Chihiro" or "La vita è bella" find the film.
+Batch A — done 2026-12-05:
+1. [x] **Trailers**: the Phase 3 run (ordered by votes) had passed every film in the site's top 50K before it stopped;
+   the films it hadn't reached aren't on the site, so nothing is missing.
+2. [x] **Country filter** on Discover: search rows carry up to 3 production countries; "Country" filter group (top 16)
+   that combines with the others ("Thriller films from South Korea": 150 films).
+3. [x] **Original titles in search**: `search/aka.json` (13,479 original titles, 212 KB gzipped, loaded on first use of
+   search) matched with the same word-prefix and typo rules: "sen to chihiro" → Spirited Away, "la vita" → Life Is
+   Beautiful, "gisaengchung" → Parasite. The suggestion shows the original title it matched.
+4. [x] **`compile_frontend_data.py --search-only`**: rebuilds the search files from the content shards already in
+   `public/data` in ~20 seconds instead of a 40-minute full compile.
 
 Batch B — keeping data fresh:
 4. [ ] **Refresh routine**: `scripts/refresh-streaming` clears the provider cache, reruns `build_phase4_tmdb.py`,

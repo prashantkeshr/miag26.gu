@@ -2,7 +2,8 @@ import { useState, useRef, useEffect, useId } from 'react'
 import { Search, X, Clock } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { PersonHit, SearchIndexEntry } from '@/types'
-import { getSuggestions } from '@/services/searchEngine'
+import { ensureAka, getSuggestions } from '@/services/searchEngine'
+import { fold, prefixMatch } from '@/services/wordMatch'
 import { ensurePeople, searchPeople } from '@/services/peopleSearch'
 import { Avatar } from '@/components/ui/Avatar'
 import { usePreferences } from '@/hooks/usePreferences'
@@ -64,6 +65,7 @@ export function SearchBar({
   const focus = () => {
     setOpen(true)
     ensurePeople().then(() => { if (inputRef.current?.value.trim().length) setPeople(searchPeople(inputRef.current.value, 3)) })
+    ensureAka().then(() => { const v = inputRef.current?.value ?? ''; if (v.trim().length >= 2) setSuggestions(getSuggestions(v).slice(0, 5)) })
   }
 
   const close = () => { setOpen(false); setSuggestions([]); setPeople([]); inputRef.current?.blur() }
@@ -76,6 +78,11 @@ export function SearchBar({
     if (onSearch) onSearch(t)
     else navigate(`/search?q=${encodeURIComponent(t)}`)
   }
+
+  // Matched on the original title, not the English one: show it, so the suggestion makes sense
+  const terms = fold(query).split(' ')
+  const viaAka = (item: SearchIndexEntry) =>
+    item.aka && !prefixMatch(terms, fold(item.title).split(' ')) ? item.aka : null
 
   const openItem = (item: SearchIndexEntry) => {
     addRecentSearch(item.title)
@@ -198,6 +205,7 @@ export function SearchBar({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] font-semibold truncate">{item.title}</span>
+                    {viaAka(item) && <span className="block text-[12.5px] text-[var(--dust)] italic truncate">{viaAka(item)}</span>}
                     <span className="flex gap-3 text-[12.5px] text-[var(--dust)]">
                       {item.year ? <span className="tabular">{item.year}</span> : null}
                       {item.rating ? <span className="text-[var(--tungsten)]">★ {item.rating.toFixed(1)}</span> : null}

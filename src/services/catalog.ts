@@ -90,6 +90,8 @@ function cached(key: string, build: () => SearchIndexEntry[]) {
 export interface BrowseFilter {
   q?: string
   language?: string
+  /** production country code, e.g. 'KR' */
+  country?: string
   /** Only these film ids (e.g. streaming on a provider); give `onlyKey` so results cache correctly */
   only?: Set<string>
   onlyKey?: string
@@ -114,6 +116,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
       if (mood && !mood.match(g)) return false
       if (f.minRating && rating(e) < f.minRating) return false
       if (f.language && e.language !== f.language) return false
+      if (f.country && !e.countries?.includes(f.country)) return false
       if (f.only && !f.only.has(e.id)) return false
       return true
     })
@@ -166,6 +169,21 @@ export const languageName = (code: string) => LANGUAGE_NAMES[code] ?? code.toUpp
 export function languageCounts(): [string, number][] {
   const counts: Record<string, number> = {}
   for (const e of getAllContent()) if (e.language) counts[e.language] = (counts[e.language] ?? 0) + 1
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+}
+
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
+const COUNTRY_SHORT: Record<string, string> = { US: 'USA', GB: 'UK' }
+/** 'KR' → 'South Korea', 'US' → 'USA' */
+export function countryName(code: string) {
+  if (COUNTRY_SHORT[code]) return COUNTRY_SHORT[code]
+  try { return regionNames.of(code) ?? code } catch { return code }
+}
+
+/** Production-country counts (a co-production counts for each country), most common first */
+export function countryCounts(): [string, number][] {
+  const counts: Record<string, number> = {}
+  for (const e of getAllContent()) for (const c of e.countries ?? []) counts[c] = (counts[c] ?? 0) + 1
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
 }
 

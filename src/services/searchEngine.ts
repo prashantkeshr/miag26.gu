@@ -1,19 +1,43 @@
 import Fuse, { type IFuseOptions } from 'fuse.js'
 import type { SearchIndexEntry, SearchResult } from '@/types'
 import { fold, matchRank, nearMatcher, prefixMatch, vocabulary } from '@/services/wordMatch'
+import { loadAka } from '@/services/dataLoader'
 
 let fuse: Fuse<SearchIndexEntry> | null = null
 let indexData: SearchIndexEntry[] = []
-/** Folded title words per film, for whole-word prefix matching */
-let words: string[][] = []
-let fulls: string[] = []
+/**
+ * Searchable names: every film's title, plus its original title once aka.json has loaded. `film`
+ * points into indexData; `words` are folded for whole-word prefix matching.
+ */
+let names: { film: number; full: string; words: string[] }[] = []
 let vocab: string[] = []
+/** film id → original title, kept so films added later (the rest of the index) get theirs too */
+let akaTitles: Map<string, string> | null = null
+let akaLoading: Promise<void> | null = null
 
 function prepare() {
-  fulls = indexData.map((e) => fold(e.title))
-  words = fulls.map((t) => t.split(' '))
-  vocab = vocabulary(words)
+  names = []
+  indexData.forEach((e, film) => {
+    if (akaTitles?.has(e.id)) e.aka = akaTitles.get(e.id)
+    for (const t of e.aka ? [e.title, e.aka] : [e.title]) {
+      const full = fold(t)
+      if (full) names.push({ film, full, words: full.split(' ') })
+    }
+  })
+  vocab = vocabulary(names.map((n) => n.words))
   fuse = null
+}
+
+/** Make original titles searchable ("sen to chihiro" → Spirited Away). Loaded on first use of search. */
+export function ensureAka(): Promise<void> {
+  akaLoading ??= loadAka()
+    .then((rows) => {
+      akaTitles = new Map(rows)
+      prepare()
+      bump()
+    })
+    .catch(() => { akaLoading = null })
+  return akaLoading
 }
 
 /** Fuse indexing 50K titles is slow, so build it only if a search ever falls through to it */
@@ -224,18 +248,19 @@ function rankTitles(query: string, limit: number, fuzzy = false): SearchResult[]
   if (q.length < 2) return []
   const terms = q.split(' ')
   const votes = (i: number) => indexData[i].popularity ?? 0
-  const hits: { i: number; rank: number }[] = []
-  for (let i = 0; i < words.length; i++) {
-    if (prefixMatch(terms, words[i])) hits.push({ i, rank: matchRank(q, terms, fulls[i], words[i]) })
+  // Best rank per film: a film can match on its title and on its original title
+  const best = new Map<number, number>()
+  for (const n of names) {
+    if (!prefixMatch(terms, n.words)) continue
+    const rank = matchRank(q, terms, n.full, n.words)
+    if (rank < (best.get(n.film) ?? 9)) best.set(n.film, rank)
   }
   // Typos are only allowed in words of 5+ letters, so shorter queries can skip this pass
-  if (hits.length < 3 && terms.some((t) => t.length >= 5)) {
-    const seen = new Set(hits.map((h) => h.i))
+  if (best.size < 3 && terms.some((t) => t.length >= 5)) {
     const near = nearMatcher(terms, vocab)
-    const typos: number[] = []
-    for (let i = 0; i < words.length; i++) if (!seen.has(i) && near(words[i])) typos.push(i)
-    typos.sort((a, b) => votes(b) - votes(a)).forEach((i) => hits.push({ i, rank: 3 }))
+    for (const n of names) if (!best.has(n.film) && near(n.words)) best.set(n.film, 3)
   }
+  const hits = [...best].map(([i, rank]) => ({ i, rank }))
   hits.sort((a, b) => a.rank - b.rank || votes(b.i) - votes(a.i))
   const out: SearchResult[] = hits.slice(0, limit).map(({ i, rank }) => ({
     item: indexData[i], score: 1 - rank * 0.1, type: indexData[i].type,
