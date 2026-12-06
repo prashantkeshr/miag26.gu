@@ -15,6 +15,11 @@ const ENDPOINTS = [
   { method: 'GET', path: '/data/search/people.json', desc: 'The 20,000 most-credited people. Rows are [id, name, photo, films, best-known film]' },
   { method: 'GET', path: '/data/search/streaming-IN.json', desc: 'Provider → film id numbers streaming in a country (IN, US, GB, JP, KR, AU)' },
   { method: 'GET', path: '/data/people-bio/138.json', desc: 'Biographies and dates, same shards as people' },
+  { method: 'GET', path: '/data/search/tv.json', desc: 'The 10,000 most-voted TV series. Rows are [TMDB id, title, first year, poster, genre bitmask, rating, votes, language, countries, last year, seasons, limited (1/0), original title]' },
+  { method: 'GET', path: '/data/tv/399.json', desc: 'TV series by shard: the last three digits of the TMDB id (TV-1399 is in 399). Cast, crew, seasons, trailers, where to watch' },
+  { method: 'GET', path: '/data/tv-seasons/1399.json', desc: 'Every season and episode of one series. Episodes are [number, name, air date, runtime, rating, votes, still, overview]' },
+  { method: 'GET', path: '/data/search/tv-streaming-IN.json', desc: 'Provider → series TMDB ids streaming in a country' },
+  { method: 'GET', path: '/data/people-tv/138.json', desc: 'Series credits per person, same shards as people. Credits are [TMDB series id, role, character or job, episodes]' },
 ]
 
 const QUICK_START = `// A film lives in the shard named by the first six digits of its id

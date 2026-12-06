@@ -9,6 +9,9 @@ import type {
   PersonBio,
   PersonHit,
   CollectionRecord,
+  Series,
+  Season,
+  PersonSeriesRecord,
 } from '@/types'
 
 const BASE = '/data'
@@ -62,6 +65,62 @@ export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndex
   }))
 }
 
+interface CompactSeriesIndex {
+  posterPrefix: string
+  genres: string[]
+  /** [tmdbId, title, startYear, poster, genreMask, rating, votes, language, countries, endYear, seasons, mini, originalTitle] */
+  rows: [number, string, number, string, number, number, number, string, string, number, number, number, string][]
+}
+
+/** The ~10,000 most-voted TV series, as search entries with ids like TV-1399. */
+export async function loadSeriesIndex(): Promise<SearchIndexEntry[]> {
+  const data = await fetchJSON<CompactSeriesIndex>(`${BASE}/search/tv.json`)
+  cache.delete(`${BASE}/search/tv.json`)
+  return data.rows.map(([tid, title, year, poster, gmask, rating, votes, language, countries, endYear, seasons, mini, aka]) => ({
+    id: `TV-${tid}`,
+    type: 'content',
+    contentType: 'tv_series',
+    title,
+    normalizedTitle: normalizeTitle(title),
+    year: year || undefined,
+    endYear: endYear || undefined,
+    seasons: seasons || undefined,
+    mini: mini === 1,
+    posterPath: poster ? data.posterPrefix + poster : undefined,
+    genres: data.genres.filter((_, i) => gmask & (1 << i)),
+    rating: rating || undefined,
+    popularity: votes,
+    language: language || undefined,
+    countries: countries ? countries.split(' ') : undefined,
+    aka: aka || undefined,
+  }))
+}
+
+const seriesNum = (id: string) => id.replace(/^TV-/, '')
+
+export async function loadSeries(id: string): Promise<Series> {
+  const num = seriesNum(id)
+  const shard = await fetchJSON<Record<string, Series>>(`${BASE}/tv/${num.slice(-3).padStart(3, '0')}.json`)
+  const item = shard[`TV-${num}`]
+  if (!item) throw new Error(`Series ${id} not found`)
+  return item
+}
+
+export async function loadSeasons(id: string): Promise<Season[]> {
+  const data = await fetchJSON<{ seasons: Season[] }>(`${BASE}/tv-seasons/${seriesNum(id)}.json`)
+  return data.seasons
+}
+
+/** Series credits for a person, or null when they have none */
+export async function loadPersonSeries(id: string): Promise<PersonSeriesRecord | null> {
+  try {
+    const people = await fetchJSON<Record<string, PersonSeriesRecord>>(`${BASE}/people-tv/${personShard(id)}.json`)
+    return people[id] ?? null
+  } catch {
+    return null
+  }
+}
+
 /** Original titles that differ from the English one, [film id, title]. Loaded on first use of search. */
 export async function loadAka(): Promise<[string, string][]> {
   const data = await fetchJSON<{ rows: [number, string][] }>(`${BASE}/search/aka.json`)
@@ -78,10 +137,17 @@ export async function loadPeopleIndex(): Promise<PersonHit[]> {
  *  service ("Amazon Prime Video Free with Ads") is a different one and keeps its name. */
 const serviceName = (p: string) => (/ Free with Ads$/i.test(p) ? p : p.replace(/( Standard)? with Ads$/i, ''))
 
-/** Provider → film ids streaming (subscription, free or with ads) in one country, biggest first. */
-export async function loadStreaming(market: string): Promise<Record<string, string[]>> {
+/** Provider → film (or series) ids streaming (subscription, free or with ads) in one country, biggest first. */
+export async function loadStreaming(market: string, kind: 'movie' | 'tv' | 'all' = 'movie'): Promise<Record<string, string[]>> {
+  if (kind === 'all') {
+    const [films, series] = await Promise.all([loadStreaming(market, 'movie'), loadStreaming(market, 'tv')])
+    const merged: Record<string, string[]> = { ...films }
+    for (const [p, ids] of Object.entries(series)) merged[p] = [...(merged[p] ?? []), ...ids]
+    return Object.fromEntries(Object.entries(merged).sort((a, b) => b[1].length - a[1].length))
+  }
+  const tv = kind === 'tv'
   try {
-    const data = await fetchJSON<{ providers: Record<string, number[]> }>(`${BASE}/search/streaming-${market}.json`)
+    const data = await fetchJSON<{ providers: Record<string, number[]> }>(`${BASE}/search/${tv ? 'tv-' : ''}streaming-${market}.json`)
     const merged = new Map<string, Set<number>>()
     for (const [p, ids] of Object.entries(data.providers)) {
       const name = serviceName(p)
@@ -89,7 +155,7 @@ export async function loadStreaming(market: string): Promise<Record<string, stri
       ids.forEach((n) => set.add(n))
     }
     return Object.fromEntries([...merged].sort((a, b) => b[1].size - a[1].size)
-      .map(([p, ids]) => [p, [...ids].map((n) => `MOV-${String(n).padStart(8, '0')}`)]))
+      .map(([p, ids]) => [p, [...ids].map((n) => (tv ? `TV-${n}` : `MOV-${String(n).padStart(8, '0')}`))]))
   } catch {
     return {}
   }
@@ -113,7 +179,9 @@ export async function loadMarkets(): Promise<Market[]> {
 }
 
 /** People are sharded by the last three digits of their id (nm0000138 → 138, t6193 → 193). */
-const personShard = (id: string) => id.replace(/\D/g, '').slice(-3).padStart(3, '0')
+function personShard(id: string) {
+  return id.replace(/\D/g, '').slice(-3).padStart(3, '0')
+}
 
 export async function loadPerson(id: string): Promise<PersonRecord> {
   const people = await fetchJSON<Record<string, PersonRecord>>(`${BASE}/people/${personShard(id)}.json`)

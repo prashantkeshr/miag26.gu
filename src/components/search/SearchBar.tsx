@@ -8,6 +8,7 @@ import { ensurePeople, searchPeople } from '@/services/peopleSearch'
 import { Avatar } from '@/components/ui/Avatar'
 import { usePreferences } from '@/hooks/usePreferences'
 import { Poster } from '@/components/ui/Poster'
+import { isSeries, titleHref, yearSpan } from '@/services/catalog'
 
 interface SearchBarProps {
   size?: 'compact' | 'large'
@@ -20,7 +21,7 @@ interface SearchBarProps {
 
 export function SearchBar({
   size = 'compact',
-  placeholder = 'Search films and people',
+  placeholder = 'Search films, series and people',
   autoFocus,
   initialValue = '',
   hotkey,
@@ -88,7 +89,7 @@ export function SearchBar({
     addRecentSearch(item.title)
     close()
     setQuery('')
-    navigate(`/movie/${item.id}`)
+    navigate(titleHref(item))
   }
 
   const openPerson = (p: PersonHit) => {
@@ -132,7 +133,7 @@ export function SearchBar({
           autoFocus={autoFocus}
           className={`flex-1 min-w-0 bg-transparent outline-none placeholder:text-[var(--dim)] ${large ? 'text-[17px]' : 'text-[14px]'} [&::-webkit-search-cancel-button]:hidden`}
           role="combobox"
-          aria-label="Search films and people"
+          aria-label="Search films, series and people"
           aria-expanded={showPanel}
           aria-controls={listId}
           aria-autocomplete="list"
@@ -188,7 +189,7 @@ export function SearchBar({
           )}
           {suggestions.length > 0 && (
             <div className="py-1.5">
-              {people.length > 0 && <p className="px-4 py-1 text-[12px] font-semibold text-[var(--dust)]">Films</p>}
+              {people.length > 0 && <p className="px-4 py-1 text-[12px] font-semibold text-[var(--dust)]">Titles</p>}
               {suggestions.map((item, j) => { const i = j + people.length; return (
                 <button
                   key={item.id}
@@ -207,7 +208,8 @@ export function SearchBar({
                     <span className="block text-[14px] font-semibold truncate">{item.title}</span>
                     {viaAka(item) && <span className="block text-[12.5px] text-[var(--dust)] italic truncate">{viaAka(item)}</span>}
                     <span className="flex gap-3 text-[12.5px] text-[var(--dust)]">
-                      {item.year ? <span className="tabular">{item.year}</span> : null}
+                      {item.year ? <span className="tabular">{isSeries(item) ? yearSpan(item) : item.year}</span> : null}
+                      {isSeries(item) && <span>{item.mini ? 'Limited series' : 'Series'}</span>}
                       {item.rating ? <span className="text-[var(--tungsten)]">★ {item.rating.toFixed(1)}</span> : null}
                     </span>
                   </span>

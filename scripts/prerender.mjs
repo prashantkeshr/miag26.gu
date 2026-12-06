@@ -1,13 +1,14 @@
 // Post-build: give GitHub Pages a real HTML file for each route so deep links return 200
 // with their own <title>/description (Pages serves /movie/X from movie/X.html), write
 // 404.html as the SPA fallback for everything else, and generate sitemap.xml.
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync, copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 const SITE = 'https://movi.guru'
 const DIST = 'dist'
 const TOP_FILMS = 5000
 const TOP_SERIES = 600
+const TOP_TV = 2500
 
 const shell = readFileSync(join(DIST, 'index.html'), 'utf8')
 const read = (p) => JSON.parse(readFileSync(join(DIST, 'data', p), 'utf8'))
@@ -43,6 +44,8 @@ function page(path, { title, description, image }) {
 const urls = ['/']
 const STATIC = {
   '/top': ['Top 250 films', 'The highest-ranked films, weighted by rating and number of votes.'],
+  '/top/tv': ['Top 250 TV series', 'The highest-ranked TV series, weighted by rating and number of votes.'],
+  '/tv': ['TV series', 'Browse 10,000 TV series by genre, decade, country and streaming service, with episode guides and ratings.'],
   '/discover': ['Discover films', 'Filter 50,000 films by genre, decade, mood and rating.'],
   '/collections': ['Film series', 'Trilogies, sagas and franchises, every part in release order.'],
   '/watchlist': ['Your watchlist', 'Films you saved on this device.'],
@@ -85,6 +88,29 @@ for (const s of series.slice(0, TOP_SERIES)) {
   }))
 }
 
+// TV series: the most-voted ones, plots from the tv shards
+let nTv = 0
+if (existsSync(join(DIST, 'data', 'search', 'tv.json'))) {
+  const { rows } = read('search/tv.json')
+  const tvShards = new Map()
+  for (const [tid, title, year, poster, , rating, , , , endYear, seasons, mini] of rows.slice(0, TOP_TV)) {
+    const key = String(tid).slice(-3).padStart(3, '0')
+    if (!tvShards.has(key)) {
+      const p = join(DIST, 'data', 'tv', `${key}.json`)
+      tvShards.set(key, existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : {})
+    }
+    const s = tvShards.get(key)[`TV-${tid}`]
+    const span = year ? (endYear && endYear !== year ? `${year}–${endYear}` : !endYear && !mini ? `${year}–` : `${year}`) : ''
+    const about = `${mini ? 'Limited series' : 'TV series'}${span ? ` (${span})` : ''}${seasons > 1 ? `, ${seasons} seasons` : ''}.`
+    urls.push(page(`/tv/${tid}`, {
+      title: `${title} (${mini ? 'limited series' : 'TV series'}${span ? ` ${span}` : ''}) — MOVI.GURU`,
+      description: clip(`${s?.overview || `${title}.`} ${about}${rating ? ` Rated ${rating.toFixed(1)}/10.` : ''} Episode guide and where to watch.`),
+      image: poster ? `https://image.tmdb.org/t/p/w500${poster}` : undefined,
+    }))
+    nTv++
+  }
+}
+
 // People with the most films on the site
 const TOP_PEOPLE = 3000
 const peopleDir = join(DIST, 'data', 'people')
@@ -115,6 +141,13 @@ if (existsSync(peopleDir)) {
   }
 }
 
+// A page whose path is also a folder (/tv has /tv/1399, /top has /top/tv): Pages may redirect /tv to /tv/,
+// so put the same page at tv/index.html too
+for (const u of urls) {
+  const dir = join(DIST, u.slice(1))
+  if (u !== '/' && existsSync(dir) && statSync(dir).isDirectory()) copyFileSync(`${dir}.html`, join(dir, 'index.html'))
+}
+
 writeFileSync(join(DIST, '404.html'), shell)
 const today = new Date().toISOString().slice(0, 10)
 writeFileSync(join(DIST, 'sitemap.xml'),
@@ -122,4 +155,4 @@ writeFileSync(join(DIST, 'sitemap.xml'),
   urls.map((u) => `  <url><loc>${SITE}${u}</loc><lastmod>${today}</lastmod></url>`).join('\n') +
   `\n</urlset>\n`)
 
-console.log(`prerender: ${urls.length} pages (${index.length} films, ${Math.min(series.length, TOP_SERIES)} series, ${nPeople} people), 404.html, sitemap.xml`)
+console.log(`prerender: ${urls.length} pages (${index.length} films, ${nTv} TV series, ${Math.min(series.length, TOP_SERIES)} film series, ${nPeople} people), 404.html, sitemap.xml`)

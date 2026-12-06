@@ -42,6 +42,40 @@ function RankRail({ items }: { items: SearchIndexEntry[] }) {
   )
 }
 
+const TV_SHELVES = [
+  { id: 'top', label: 'Top rated', href: '/top/tv', blurb: 'Ranked by weighted rating' },
+  { id: 'popular', label: 'Most voted', href: '/tv?sort=popular', blurb: 'The series the most people have rated' },
+  { id: 'new', label: 'New series', href: '/tv?sort=newest', blurb: 'Shows that started in the last three years' },
+] as const
+
+function TvShelf() {
+  const [shelf, setShelf] = useState<(typeof TV_SHELVES)[number]['id']>('top')
+  const v = useCatalogVersion()
+  const items = useMemo(() => {
+    if (shelf === 'new') {
+      const all = browse({ kind: 'tv', sort: 'popular' })
+      const latest = Math.max(0, ...all.map((e) => e.year ?? 0))
+      return all.filter((e) => (e.year ?? 0) >= latest - 2).slice(0, 20)
+    }
+    return browse({ kind: 'tv', sort: shelf }).slice(0, 20)
+  }, [shelf, v])
+  const current = TV_SHELVES.find((s) => s.id === shelf)!
+  if (!items.length) return null  // the series index loads after the films
+  return (
+    <section className="shell mt-20">
+      <SectionHeader title="TV series" description={current.blurb} href={current.href} />
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 mb-6 [scrollbar-width:none]" role="toolbar" aria-label="Pick a list">
+        {TV_SHELVES.map((s) => (
+          <button key={s.id} className="chip" aria-pressed={s.id === shelf} onClick={() => setShelf(s.id)}>{s.label}</button>
+        ))}
+      </div>
+      <div key={shelf} className="swap-enter">
+        <PosterRail items={items} label={`${current.label} TV series`} />
+      </div>
+    </section>
+  )
+}
+
 function GenreShelf() {
   const [genre, setGenre] = useState(SHELF_GENRES[0])
   const v = useCatalogVersion()
@@ -129,7 +163,7 @@ export function HomePage() {
   const { prefs } = usePreferences()
   useDocumentMeta({
     title: 'MOVI.GURU — Ratings, rankings and where to watch',
-    description: 'Browse 50,000 films by genre, decade and mood. See ratings, top charts, cast, trailers and where to stream.',
+    description: 'Browse 50,000 films and 10,000 TV series by genre, decade and mood. See ratings, top charts, episodes, cast, trailers and where to stream.',
   })
 
   const v = useCatalogVersion()
@@ -158,6 +192,8 @@ export function HomePage() {
       )}
 
       <GenreShelf />
+
+      <TvShelf />
 
       <section className="shell mt-20 grid gap-12 lg:grid-cols-2 lg:gap-16">
         <div>

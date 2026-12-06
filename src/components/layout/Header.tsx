@@ -11,6 +11,8 @@ const FLAGS: Record<string, string> = { IN: '🇮🇳', US: '🇺🇸', GB: '�
 
 const CHARTS = [
   { label: 'Top 250 films', href: '/top' },
+  { label: 'Top 250 series', href: '/top/tv' },
+  { label: 'TV series', href: '/tv' },
   { label: 'Most voted', href: '/discover?sort=popular' },
   { label: 'Newest releases', href: '/discover?sort=newest' },
   { label: 'Highest rated', href: '/discover?sort=rating' },
@@ -67,7 +69,7 @@ export function Header({ markets }: { markets: Market[] }) {
   const [mobileSearch, setMobileSearch] = useState(false)
   const [marketOpen, setMarketOpen] = useState(false)
   const headerRef = useRef<HTMLElement>(null)
-  const overHero = (pathname === '/' || pathname.startsWith('/movie/')) && !scrolled && !menu
+  const overHero = (pathname === '/' || pathname.startsWith('/movie/') || /^\/tv\/\d/.test(pathname)) && !scrolled && !menu
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24)
@@ -113,6 +115,7 @@ export function Header({ markets }: { markets: Market[] }) {
           <Search size={19} />
         </button>
 
+        <Link to="/tv" className={`${iconBtn} hidden lg:inline-flex`}>Series</Link>
         <Link to="/top" className={`${iconBtn} hidden lg:inline-flex`}>Top 250</Link>
 
         <Link to="/watchlist" className={`${iconBtn} inline-flex relative`} aria-label={`Watchlist, ${prefs.watchlist.length} titles`}>

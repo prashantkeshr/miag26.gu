@@ -1,5 +1,5 @@
 import type { Content, SearchIndexEntry } from '@/types'
-import { getAllContent, search, subscribeIndex } from '@/services/searchEngine'
+import { getAllContent, getAllSeries, getAllTitles, search, subscribeIndex } from '@/services/searchEngine'
 
 export type SortKey = 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
 
@@ -65,29 +65,47 @@ export const genreLabel = (g: string) => GENRE_LABEL[g] ?? g
 const votes = (e: SearchIndexEntry) => e.popularity ?? 0
 const rating = (e: SearchIndexEntry) => e.rating ?? 0
 
-let meanRating = 0
-function mean() {
-  if (meanRating) return meanRating
-  const all = getAllContent()
-  meanRating = all.reduce((s, e) => s + rating(e), 0) / Math.max(1, all.length)
-  return meanRating
+/** 'movie' = films, 'tv' = series, 'all' = both */
+export type Kind = 'movie' | 'tv' | 'all'
+export const isSeries = (e: SearchIndexEntry) => e.contentType === 'tv_series'
+export const poolOf = (kind: Kind = 'movie') => (kind === 'tv' ? getAllSeries() : kind === 'all' ? getAllTitles() : getAllContent())
+
+/** Where a title's page lives: /movie/MOV-… or /tv/1399 */
+export const titleHref = (e: { id: string }) => (e.id.startsWith('TV-') ? `/tv/${e.id.slice(3)}` : `/movie/${e.id}`)
+
+/** "2008–2013", "2016–" (still running), "2019" (one season of a limited series) */
+export function yearSpan(e: { year?: number; endYear?: number; mini?: boolean }) {
+  if (!e.year) return ''
+  if (e.endYear && e.endYear !== e.year) return `${e.year}–${e.endYear}`
+  if (!e.endYear && !e.mini) return `${e.year}–`
+  return String(e.year)
+}
+
+const means: Partial<Record<'movie' | 'tv', number>> = {}
+function mean(e: SearchIndexEntry) {
+  const k = isSeries(e) ? 'tv' : 'movie'
+  if (means[k]) return means[k]!
+  const all = poolOf(k)
+  return (means[k] = all.reduce((s, x) => s + rating(x), 0) / Math.max(1, all.length))
 }
 
 /** IMDb-style Bayesian weighted rating: pulls low-vote titles toward the catalogue mean. */
 export function weighted(e: SearchIndexEntry, m = 25000) {
   const v = votes(e)
-  return (v / (v + m)) * rating(e) + (m / (v + m)) * mean()
+  return (v / (v + m)) * rating(e) + (m / (v + m)) * mean(e)
 }
 
 const memo = new Map<string, SearchIndexEntry[]>()
 // Derived lists depend on the whole index, which grows once the second part arrives
-subscribeIndex(() => { memo.clear(); meanRating = 0 })
+subscribeIndex(() => { memo.clear(); delete means.movie; delete means.tv })
 function cached(key: string, build: () => SearchIndexEntry[]) {
   if (!memo.has(key)) memo.set(key, build())
   return memo.get(key)!
 }
 
 export interface BrowseFilter {
+  /** Films (default), series, or both (default when searching) */
+  kind?: Kind
   q?: string
   language?: string
   /** production country code, e.g. 'KR' */
@@ -105,11 +123,13 @@ export interface BrowseFilter {
 export function browse(f: BrowseFilter): SearchIndexEntry[] {
   const key = JSON.stringify({ ...f, only: undefined })
   return cached(key, () => {
-    let pool = f.q?.trim() ? search(f.q).map((r) => r.item) : getAllContent()
+    const kind = f.kind ?? (f.q?.trim() ? 'all' : 'movie')
+    let pool = f.q?.trim() ? search(f.q).map((r) => r.item) : poolOf(kind)
     const decade = DECADES.find((d) => d.id === f.decade)
     const mood = MOODS.find((m) => m.id === f.mood)
     pool = pool.filter((e) => {
       if (e.type !== 'content') return false
+      if (kind !== 'all' && isSeries(e) !== (kind === 'tv')) return false
       const g = new Set(e.genres ?? [])
       if (f.genres?.length && !f.genres.every((x) => g.has(x))) return false
       if (decade && !(e.year && e.year >= decade.from && e.year <= decade.to)) return false
@@ -122,7 +142,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
     })
     const sort = f.sort ?? (f.q ? undefined : 'popular')
     if (!sort) return pool
-    const m = f.genres?.length || decade || mood ? 8000 : 25000
+    const m = (f.genres?.length || decade || mood ? 8000 : 25000) / (kind === 'tv' ? 4 : 1)
     const sorters: Record<SortKey, (a: SearchIndexEntry, b: SearchIndexEntry) => number> = {
       popular: (a, b) => votes(b) - votes(a),
       top: (a, b) => weighted(b, m) - weighted(a, m),
@@ -137,6 +157,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
 
 export const topRanked = (limit = 250) => browse({ sort: 'top' }).slice(0, limit)
 export const mostVoted = (limit = 20) => browse({ sort: 'popular' }).slice(0, limit)
+export const topSeries = (limit = 250) => browse({ kind: 'tv', sort: 'top' }).slice(0, limit)
 
 export function newReleases(limit = 20) {
   return cached(`new:${limit}`, () => {
@@ -166,9 +187,9 @@ export const LANGUAGE_NAMES: Record<string, string> = {
 export const languageName = (code: string) => LANGUAGE_NAMES[code] ?? code.toUpperCase()
 
 /** Primary-language counts, most common first */
-export function languageCounts(): [string, number][] {
+export function languageCounts(kind: Kind = 'movie'): [string, number][] {
   const counts: Record<string, number> = {}
-  for (const e of getAllContent()) if (e.language) counts[e.language] = (counts[e.language] ?? 0) + 1
+  for (const e of poolOf(kind)) if (e.language) counts[e.language] = (counts[e.language] ?? 0) + 1
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
 }
 
@@ -181,15 +202,15 @@ export function countryName(code: string) {
 }
 
 /** Production-country counts (a co-production counts for each country), most common first */
-export function countryCounts(): [string, number][] {
+export function countryCounts(kind: Kind = 'movie'): [string, number][] {
   const counts: Record<string, number> = {}
-  for (const e of getAllContent()) for (const c of e.countries ?? []) counts[c] = (counts[c] ?? 0) + 1
+  for (const e of poolOf(kind)) for (const c of e.countries ?? []) counts[c] = (counts[c] ?? 0) + 1
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
 }
 
-export function genreCounts(): Record<string, number> {
+export function genreCounts(kind: Kind = 'movie'): Record<string, number> {
   const counts: Record<string, number> = {}
-  for (const e of getAllContent()) for (const g of e.genres ?? []) counts[g] = (counts[g] ?? 0) + 1
+  for (const e of poolOf(kind)) for (const g of e.genres ?? []) counts[g] = (counts[g] ?? 0) + 1
   return counts
 }
 
@@ -197,10 +218,10 @@ export function postersFor(f: BrowseFilter, n = 3) {
   return browse({ ...f, sort: 'popular' }).filter((e) => e.posterPath).slice(0, n)
 }
 
-export function related(content: Content, limit = 16): SearchIndexEntry[] {
+export function related(content: Pick<Content, 'id' | 'genres' | 'year'>, limit = 16, kind: Kind = 'movie'): SearchIndexEntry[] {
   const mine = new Set(content.genres)
   const scored: { e: SearchIndexEntry; s: number }[] = []
-  for (const e of getAllContent()) {
+  for (const e of poolOf(kind)) {
     if (e.id === content.id || !e.posterPath) continue
     const shared = (e.genres ?? []).filter((g) => mine.has(g)).length
     if (!shared) continue
@@ -212,7 +233,7 @@ export function related(content: Content, limit = 16): SearchIndexEntry[] {
 }
 
 export function byIds(ids: string[]) {
-  const map = new Map(getAllContent().map((e) => [e.id, e]))
+  const map = new Map(getAllTitles().map((e) => [e.id, e]))
   return ids.map((id) => map.get(id)).filter((e): e is SearchIndexEntry => !!e)
 }
 
@@ -227,11 +248,11 @@ export function formatRuntime(min?: number) {
   if (!min) return ''
   const h = Math.floor(min / 60)
   const m = min % 60
-  return h ? `${h}h ${m}m` : `${m}m`
+  return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`
 }
 
 /** TMDB image URL from a path like /abc.jpg (cast photos); full URLs pass through. */
-export function tmdbImg(path?: string | null, size: 'w92' | 'w185' | 'w342' | 'h632' = 'w185') {
+export function tmdbImg(path?: string | null, size: 'w92' | 'w185' | 'w300' | 'w342' | 'h632' = 'w185') {
   if (!path) return undefined
   return path.startsWith('http') ? path : `https://image.tmdb.org/t/p/${size}${path}`
 }

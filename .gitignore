@@ -42,3 +42,6 @@ data-builder/venv/
 __pycache__/
 
 tsconfig.tsbuildinfo
+
+# Refresh logs (scripts/refresh-streaming.ps1)
+logs/

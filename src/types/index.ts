@@ -10,6 +10,7 @@ export type ContentType =
   | 'tv_movie'
   | 'special'
   | 'anthology'
+  | 'tv_series'
 
 export type AvailabilityType =
   | 'streaming'
@@ -301,6 +302,10 @@ export interface SearchIndexEntry {
   countries?: string[]
   /** original title when it differs, e.g. 'Sen to Chihiro no kamikakushi' (set once search/aka.json loads) */
   aka?: string
+  /** Series only: last year aired (undefined while running), season count, limited series */
+  endYear?: number
+  seasons?: number
+  mini?: boolean
 }
 
 /** Row of the people search index (most-credited 20,000 people) */
@@ -431,4 +436,83 @@ export interface UserPreferences {
   recentlyViewed: string[]
   watchlist: string[]
   favorites: string[]
+}
+
+// ─── TV series ───────────────────────────────────────────────────────────────
+
+export interface SeriesCredit {
+  personId: string
+  name: string
+  profilePath?: string | null
+  /** cast: character name(s); crew: job */
+  character?: string | null
+  job?: string
+  episodes: number
+}
+
+export interface EpisodeRef { season: number; episode: number; name?: string; airDate?: string }
+
+export interface SeasonSummary { number: number; name?: string; episodes: number; airDate?: string | null; poster?: string | null }
+
+/** A series as compiled into /data/tv/{shard}.json */
+export interface Series {
+  id: string
+  tmdbId: number
+  imdbId: string
+  title: string
+  originalTitle?: string | null
+  mini: boolean
+  startYear?: number | null
+  endYear?: number | null
+  /** TMDB status: Returning Series, Ended, Canceled, In Production */
+  status?: string
+  kind?: string
+  firstAirDate?: string | null
+  lastAirDate?: string | null
+  overview: string
+  tagline?: string | null
+  genres: string[]
+  keywords: string[]
+  networks: { name: string; logo?: string | null }[]
+  countries: string[]
+  language?: string
+  posterPath?: string | null
+  backdropPath?: string | null
+  rating?: number
+  votes?: number
+  tmdbRating?: number
+  tmdbVotes?: number
+  runtime?: number | null
+  seasonCount?: number
+  episodeCount?: number
+  seasons: SeasonSummary[]
+  hasEpisodes: boolean
+  lastEpisode?: EpisodeRef | null
+  nextEpisode?: EpisodeRef | null
+  cast: SeriesCredit[]
+  crew: SeriesCredit[]
+  trailers: string[]
+  certification: Record<string, string>
+  availability: Record<string, Offer[]>
+  updated?: string
+}
+
+/** [number, name, air date, runtime, rating, votes, still path, overview] */
+export type EpisodeRow = [number, string, string | null, number | null, number, number, string | null, string]
+
+export interface Season {
+  number: number
+  name?: string
+  airDate?: string | null
+  overview?: string | null
+  poster?: string | null
+  episodes: EpisodeRow[]
+}
+
+/** A person's series credits from /data/people-tv/{shard}.json; name and photo cover TV-only people */
+export interface PersonSeriesRecord {
+  name: string
+  photo?: string | null
+  /** [tmdb series id, role ('cast', 'creator', 'director', 'writer', 'producer', …), character or job, episodes] */
+  credits: [number, string, string | null, number][]
 }

@@ -4,14 +4,15 @@ import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
 import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
-import { loadSearchPart, loadMarkets } from '@/services/dataLoader'
-import { initSearchEngine, extendSearchEngine } from '@/services/searchEngine'
+import { loadSearchPart, loadMarkets, loadSeriesIndex } from '@/services/dataLoader'
+import { initSearchEngine, extendSearchEngine, addSeries } from '@/services/searchEngine'
 import { useThemeSync } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
 
 const HomePage = lazy(() => import('@/pages/Home').then((m) => ({ default: m.HomePage })))
 const BrowsePage = lazy(() => import('@/pages/Browse').then((m) => ({ default: m.BrowsePage })))
 const TopPage = lazy(() => import('@/pages/Top').then((m) => ({ default: m.TopPage })))
+const SeriesPage = lazy(() => import('@/pages/Series').then((m) => ({ default: m.SeriesPage })))
 const MoviePage = lazy(() => import('@/pages/Movie').then((m) => ({ default: m.MoviePage })))
 const WatchlistPage = lazy(() => import('@/pages/Watchlist').then((m) => ({ default: m.WatchlistPage })))
 const PersonPage = lazy(() => import('@/pages/Person').then((m) => ({ default: m.PersonPage })))
@@ -59,6 +60,8 @@ function AppShell() {
         initSearchEngine(core)
         setMarkets(mks)
         loadSearchPart('rest').then(extendSearchEngine).catch((e) => console.error('Failed to load the full catalogue:', e))
+          // Series after the films, so they never delay the first page
+          .finally(() => loadSeriesIndex().then(addSeries).catch((e) => console.error('Failed to load series:', e)))
       })
       .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]) })
       .finally(() => setReady(true))
@@ -90,7 +93,10 @@ function AppShell() {
             <Route path="/discover" element={<BrowsePage />} />
             <Route path="/search" element={<BrowsePage />} />
             <Route path="/top" element={<TopPage />} />
+            <Route path="/top/tv" element={<TopPage key="tv" kind="tv" />} />
             <Route path="/movie/:id" element={<MoviePage />} />
+            <Route path="/tv/:id" element={<SeriesPage />} />
+            <Route path="/tv" element={<BrowsePage kind="tv" />} />
             <Route path="/watchlist" element={<WatchlistPage />} />
             <Route path="/person/:id" element={<PersonPage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />

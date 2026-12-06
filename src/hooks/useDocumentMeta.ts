@@ -4,7 +4,7 @@ export interface DocumentMetaOptions {
   title: string
   description?: string
   image?: string
-  type?: 'website' | 'article' | 'video.movie'
+  type?: 'website' | 'article' | 'video.movie' | 'video.tv_show'
   jsonLd?: Record<string, unknown> | null
 }
 

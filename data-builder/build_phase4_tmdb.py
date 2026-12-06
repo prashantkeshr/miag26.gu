@@ -14,6 +14,9 @@ compile_frontend_data.py embeds these into each film's `availability`.
 Usage:
   python build_phase4_tmdb.py               # all site films
   python build_phase4_tmdb.py --limit 200   # test run
+  python build_phase4_tmdb.py --max-age 25  # monthly refresh: refetch answers older than 25 days
+                                            # (stale files are overwritten in place, so a stopped run
+                                            # keeps the old data and resumes where it left off)
 """
 import argparse
 import json
@@ -56,6 +59,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=None)
     ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--max-age', type=float, default=None, help='refetch cached answers older than this many days')
     args = ap.parse_args()
 
     token = json.loads((HERE / 'config' / 'settings.json').read_text(encoding='utf-8'))['tmdb_token']
@@ -69,8 +73,14 @@ def main():
                 films.append((c.get('popularity') or 0, str(tmdb)))
     films.sort(reverse=True)
     ids = [t for _, t in films][: args.limit or None]
-    todo = [t for t in ids if not (CACHE_DIR / f'{t}.json').exists()]
-    log.info(f'{len(ids):,} films with TMDB id; {len(ids) - len(todo):,} cached; {len(todo):,} to fetch')
+    cutoff = time.time() - args.max_age * 86400 if args.max_age is not None else None
+
+    def needed(t: str) -> bool:
+        f = CACHE_DIR / f'{t}.json'
+        return not f.exists() or (cutoff is not None and f.stat().st_mtime < cutoff)
+
+    todo = [t for t in ids if needed(t)]
+    log.info(f'{len(ids):,} films with TMDB id; {len(ids) - len(todo):,} cached and current; {len(todo):,} to fetch')
 
     local = threading.local()
     lock = threading.Lock()

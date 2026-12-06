@@ -4,7 +4,10 @@ import { fold, matchRank, nearMatcher, prefixMatch, vocabulary } from '@/service
 import { loadAka } from '@/services/dataLoader'
 
 let fuse: Fuse<SearchIndexEntry> | null = null
+/** Films and series together (search ranks both); `films` and `seriesList` are the split views */
 let indexData: SearchIndexEntry[] = []
+let films: SearchIndexEntry[] = []
+let seriesList: SearchIndexEntry[] = []
 /**
  * Searchable names: every film's title, plus its original title once aka.json has loaded. `film`
  * points into indexData; `words` are folded for whole-word prefix matching.
@@ -16,6 +19,8 @@ let akaTitles: Map<string, string> | null = null
 let akaLoading: Promise<void> | null = null
 
 function prepare() {
+  films = indexData.filter((e) => e.contentType !== 'tv_series')
+  seriesList = indexData.filter((e) => e.contentType === 'tv_series')
   names = []
   indexData.forEach((e, film) => {
     if (akaTitles?.has(e.id)) e.aka = akaTitles.get(e.id)
@@ -79,6 +84,13 @@ export function initSearchEngine(data: SearchIndexEntry[]) {
 export function extendSearchEngine(more: SearchIndexEntry[]) {
   const seen = new Set(indexData.map((e) => e.id))
   indexData = [...indexData, ...more.filter((e) => !seen.has(e.id))]
+  prepare()
+  bump()
+}
+
+/** Add the TV series index (loaded after the films); series get their own ids (TV-1399). */
+export function addSeries(entries: SearchIndexEntry[]) {
+  indexData = [...indexData.filter((e) => e.contentType !== 'tv_series'), ...entries]
   prepare()
   bump()
 }
@@ -233,13 +245,24 @@ export function search(
   return results.slice(0, 30)
 }
 
+/** Every film (not series) */
 export function getAllContent(): SearchIndexEntry[] {
+  return films
+}
+
+/** Every TV series, once search/tv.json has loaded */
+export function getAllSeries(): SearchIndexEntry[] {
+  return seriesList
+}
+
+/** Films and series */
+export function getAllTitles(): SearchIndexEntry[] {
   return indexData
 }
 
 /**
  * Titles where every typed word starts a word of the title come first ("dark kn" → The Dark
- * Knight): exact and whole-word matches before partial ones, most-voted first within each.
+ * Knight): exact and whole-word matches before partial ones, weighed against how well known each is.
  * When few titles match that way, typo matches follow ("inceptoin" → Inception). The full
  * search page (`fuzzy`) falls back to Fuse if even that finds nothing.
  */
@@ -260,8 +283,11 @@ function rankTitles(query: string, limit: number, fuzzy = false): SearchResult[]
     const near = nearMatcher(terms, vocab)
     for (const n of names) if (!best.has(n.film) && near(n.words)) best.set(n.film, 3)
   }
+  // Better matches first, but a far better-known title can overtake one rank step: about 50x the votes
+  // ("breaking" → Breaking Bad before the 2022 film Breaking; "up" still → Up before Up in the Air)
+  const key = (h: { i: number; rank: number }) => h.rank - 0.6 * Math.log10(votes(h.i) + 1)
   const hits = [...best].map(([i, rank]) => ({ i, rank }))
-  hits.sort((a, b) => a.rank - b.rank || votes(b.i) - votes(a.i))
+  hits.sort((a, b) => key(a) - key(b))
   const out: SearchResult[] = hits.slice(0, limit).map(({ i, rank }) => ({
     item: indexData[i], score: 1 - rank * 0.1, type: indexData[i].type,
   }))

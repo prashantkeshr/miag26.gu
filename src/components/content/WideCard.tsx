@@ -4,7 +4,7 @@ import type { SearchIndexEntry } from '@/types'
 import { Poster } from '@/components/ui/Poster'
 import { Rating } from '@/components/ui/Rating'
 import { WatchRibbon } from '@/components/content/WatchRibbon'
-import { genreLabel } from '@/services/catalog'
+import { genreLabel, isSeries, titleHref, yearSpan } from '@/services/catalog'
 
 interface WideCardProps {
   item: SearchIndexEntry
@@ -22,16 +22,17 @@ export function WideCard({ item, rank, role = 'listitem' }: WideCardProps) {
         </span>
       )}
       <div className="wc-thumb relative z-[1]">
-        <Link to={`/movie/${item.id}`} tabIndex={-1} aria-hidden className="block w-full h-full">
+        <Link to={titleHref(item)} tabIndex={-1} aria-hidden className="block w-full h-full">
           <Poster src={item.posterPath} title={item.title} size="w154" className="w-full h-full object-cover" />
         </Link>
         <WatchRibbon id={item.id} title={item.title} small />
       </div>
-      <Link to={`/movie/${item.id}`} className="flex-1 min-w-0 flex items-center gap-3 after:absolute after:inset-0 after:content-['']">
+      <Link to={titleHref(item)} className="flex-1 min-w-0 flex items-center gap-3 after:absolute after:inset-0 after:content-['']">
         <div className="flex-1 min-w-0">
           <p className="wc-title font-semibold text-[15px] leading-snug line-clamp-2 transition-colors">{item.title}</p>
           <p className="text-[13px] text-[var(--dust)] mt-1 flex flex-wrap gap-x-3">
-            {item.year ? <span className="tabular">{item.year}</span> : null}
+            {item.year ? <span className="tabular">{isSeries(item) ? yearSpan(item) : item.year}</span> : null}
+            {isSeries(item) && <span>{item.mini ? 'Limited series' : 'Series'}</span>}
             <span className="truncate">{(item.genres ?? []).slice(0, 2).map(genreLabel).join(', ')}</span>
           </p>
           <Rating value={item.rating} votes={item.popularity} className="mt-1.5" />

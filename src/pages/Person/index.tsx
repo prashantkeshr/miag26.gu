@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
-import type { PersonBio, PersonRecord, PersonRole, SearchIndexEntry } from '@/types'
-import { loadPerson, loadPersonBio } from '@/services/dataLoader'
-import { byIds, formatVotes, posterAt } from '@/services/catalog'
+import type { PersonBio, PersonRecord, PersonRole, PersonSeriesRecord, SearchIndexEntry } from '@/types'
+import { loadPerson, loadPersonBio, loadPersonSeries } from '@/services/dataLoader'
+import { byIds, formatVotes, posterAt, titleHref, yearSpan } from '@/services/catalog'
 import { Rail } from '@/components/content/Rail'
 import { PosterCard } from '@/components/content/PosterCard'
 import { Avatar } from '@/components/ui/Avatar'
@@ -11,10 +11,14 @@ import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
-type Role = PersonRole['role']
+/** Film roles, plus 'tv' for every series credit (cast or crew) */
+type Role = PersonRole['role'] | 'tv'
 
 const TAB: Partial<Record<Role, string>> = {
-  actor: 'Acting', director: 'Directing', writer: 'Writing', composer: 'Music', cinematographer: 'Cinematography',
+  actor: 'Acting', director: 'Directing', writer: 'Writing', composer: 'Music', cinematographer: 'Cinematography', tv: 'TV series',
+}
+const SERIES_JOB: Record<string, string> = {
+  creator: 'Creator', director: 'Director', writer: 'Writer', producer: 'Executive producer', composer: 'Music', cinematographer: 'Cinematography',
 }
 const PROFESSION: Record<string, string> = {
   actor: 'Actor', actress: 'Actress', director: 'Director', writer: 'Writer', producer: 'Producer',
@@ -26,11 +30,12 @@ const formatDate = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
-interface Credit { film: SearchIndexEntry; role: Role; character?: string }
+interface Credit { film: SearchIndexEntry; role: Role; character?: string; episodes?: number }
 
 export function PersonPage() {
   const { id } = useParams<{ id: string }>()
   const [person, setPerson] = useState<PersonRecord | null>(null)
+  const [tv, setTv] = useState<PersonSeriesRecord | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
   const [tab, setTab] = useState<Role | null>(null)
   const [bio, setBio] = useState<PersonBio | null>(null)
@@ -45,19 +50,39 @@ export function PersonPage() {
     setBio(null)
     setBioOpen(false)
     loadPersonBio(id).then((b) => { if (alive) setBio(b) })
-    loadPerson(id)
-      .then((p) => { if (alive) { setPerson(p); setState('ready') } })
-      .catch(() => { if (alive) setState('missing') })
+    // Someone known only for series has no film record: build one from their series credits
+    Promise.all([loadPerson(id).catch(() => null), loadPersonSeries(id)]).then(([p, s]) => {
+      if (!alive) return
+      setTv(s)
+      if (p) setPerson(p)
+      else if (s) setPerson({ id, name: s.name, photo: s.photo ?? undefined, credits: [] })
+      setState(p || s ? 'ready' : 'missing')
+    })
     return () => { alive = false }
   }, [id])
 
   const credits = useMemo<Credit[]>(() => {
     if (!person) return []
     const films = new Map(byIds(person.credits.map((c) => c[0])).map((f) => [f.id, f]))
-    return person.credits
-      .map(([cid, role, character]) => ({ film: films.get(cid)!, role, character }))
+    const filmCredits: Credit[] = person.credits
+      .map(([cid, role, character]) => ({ film: films.get(cid)!, role: role as Role, character }))
       .filter((c) => c.film)
-  }, [person, v])
+    if (!tv) return filmCredits
+    // One row per series: a person can act in and direct the same show
+    const shows = new Map(byIds(tv.credits.map((c) => `TV-${c[0]}`)).map((f) => [f.id, f]))
+    const merged = new Map<string, Credit>()
+    for (const [tid, role, character, episodes] of tv.credits) {
+      const film = shows.get(`TV-${tid}`)
+      if (!film) continue
+      const label = role === 'cast' ? (character ? `as ${character}` : '') : SERIES_JOB[role] ?? character ?? ''
+      const prev = merged.get(film.id)
+      if (prev) {
+        if (label) prev.character = prev.character ? `${prev.character}; ${label}` : label
+        prev.episodes = Math.max(prev.episodes ?? 0, episodes)
+      } else merged.set(film.id, { film, role: 'tv', character: label || undefined, episodes })
+    }
+    return [...filmCredits, ...merged.values()]
+  }, [person, tv, v])
 
   const roles = useMemo(() => {
     const counts = new Map<Role, number>()
@@ -78,7 +103,8 @@ export function PersonPage() {
     [credits, activeTab],
   )
 
-  const films = new Set(credits.map((c) => c.film.id)).size
+  const films = new Set(credits.filter((c) => c.role !== 'tv').map((c) => c.film.id)).size
+  const series = credits.filter((c) => c.role === 'tv').length
   const rated = knownFor.filter((f) => f.rating)
   const avg = rated.length ? rated.reduce((s, f) => s + (f.rating ?? 0), 0) / rated.length : 0
   const top = knownFor[0]
@@ -87,6 +113,8 @@ export function PersonPage() {
   // Lead with what they do most in this catalogue, then IMDb's other listed professions
   const professions = [...new Set([
     ...roles.map(([r]) => (r === 'actor' ? 'Actor' : PROFESSION[r])),
+    ...(tv?.credits.some((c) => c[1] === 'cast') ? ['Actor'] : []),
+    ...(tv?.credits.some((c) => c[1] === 'creator') ? ['Creator'] : []),
     ...(person?.professions ?? []).map((p) => PROFESSION[p]),
   ].filter(Boolean))].slice(0, 3)
   const lifespan = person?.born ? `${person.born}${person.died ? `–${person.died}` : ''}` : null
@@ -96,7 +124,9 @@ export function PersonPage() {
 
   useDocumentMeta({
     title: person?.name ?? 'Person',
-    description: person && top ? `${person.name}: ${films} films on MOVI.GURU, including ${top.title} (${top.year}).` : undefined,
+    description: person && top
+      ? `${person.name}: ${[films && `${films} films`, series && `${series} series`].filter(Boolean).join(' and ')} on MOVI.GURU, including ${top.title} (${top.year}).`
+      : undefined,
   })
 
   if (state === 'loading') {
@@ -112,7 +142,7 @@ export function PersonPage() {
     return (
       <main className="pt-40 pb-20 min-h-screen shell text-center">
         <p className="font-display font-black text-5xl">We don't have a profile for this person</p>
-        <p className="text-[var(--dust)] mt-3">They may only appear in films outside our 50,000-film catalogue.</p>
+        <p className="text-[var(--dust)] mt-3">They may only appear in titles outside our catalogue of 50,000 films and 10,000 series.</p>
         <Link to="/discover" className="btn btn-primary mt-8">Browse all films</Link>
       </main>
     )
@@ -143,10 +173,18 @@ export function PersonPage() {
               {died && <span className="tabular">Died {died}</span>}
             </p>
             <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">
-              <div>
-                <dt className="text-[12px] font-semibold text-[var(--dust)]">Films in catalogue</dt>
-                <dd className="font-display font-black text-[40px] leading-none tabular mt-1">{films}</dd>
-              </div>
+              {(films > 0 || !series) && (
+                <div>
+                  <dt className="text-[12px] font-semibold text-[var(--dust)]">Films in catalogue</dt>
+                  <dd className="font-display font-black text-[40px] leading-none tabular mt-1">{films}</dd>
+                </div>
+              )}
+              {series > 0 && (
+                <div>
+                  <dt className="text-[12px] font-semibold text-[var(--dust)]">TV series</dt>
+                  <dd className="font-display font-black text-[40px] leading-none tabular mt-1">{series}</dd>
+                </div>
+              )}
               {avg > 0 && (
                 <div>
                   <dt className="text-[12px] font-semibold text-[var(--dust)]">Average IMDb rating</dt>
@@ -189,7 +227,7 @@ export function PersonPage() {
 
       {roles.length > 0 && (
         <section className="shell max-w-[1000px] mt-16">
-          <h2 className="section-title mb-5">Filmography</h2>
+          <h2 className="section-title mb-5">{films ? 'Filmography' : 'Series'}</h2>
           {roles.length > 1 && (
             <div className="flex gap-2 overflow-x-auto pb-1 mb-5 [scrollbar-width:none]" role="toolbar" aria-label="Filter by role">
               {roles.map(([r, n]) => (
@@ -200,15 +238,16 @@ export function PersonPage() {
             </div>
           )}
           <ol key={activeTab} className="swap-enter border-t border-[var(--line-lo)]">
-            {rows.map(({ film, character }) => (
+            {rows.map(({ film, character, episodes }) => (
               <li key={`${film.id}-${character ?? ''}`} className="group relative flex items-center gap-4 py-2.5 border-b border-[var(--line-lo)] transition-colors hover:bg-[var(--screen)]">
-                <span className="w-12 text-[var(--dust)] tabular shrink-0 text-right">{film.year}</span>
+                <span className={`${activeTab === 'tv' ? 'w-[5.5rem]' : 'w-12'} text-[var(--dust)] tabular shrink-0 text-right`}>{activeTab === 'tv' ? yearSpan(film) : film.year}</span>
                 <span className="w-9 aspect-[2/3] rounded-[3px] overflow-hidden shrink-0 transition-transform duration-300 group-hover:scale-110">
                   <Poster src={film.posterPath} title={film.title} size="w92" className="w-full h-full object-cover" />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <Link to={`/movie/${film.id}`} className="block font-semibold truncate group-hover:text-[var(--tungsten)] transition-colors after:absolute after:inset-0 after:content-['']">{film.title}</Link>
-                  {character && <span className="block text-[13.5px] text-[var(--dust)] truncate">as {character}</span>}
+                  <Link to={titleHref(film)} className="block font-semibold truncate group-hover:text-[var(--tungsten)] transition-colors after:absolute after:inset-0 after:content-['']">{film.title}</Link>
+                  {character && <span className="block text-[13.5px] text-[var(--dust)] truncate">{activeTab === 'tv' ? character : `as ${character}`}</span>}
+                  {episodes ? <span className="block text-[12.5px] text-[var(--dim)] tabular">{episodes} {episodes === 1 ? 'episode' : 'episodes'}</span> : null}
                 </span>
                 {film.rating ? (
                   <span className="text-[14px] tabular shrink-0 pr-2"><span className="text-[var(--tungsten)]">★</span> {film.rating.toFixed(1)}

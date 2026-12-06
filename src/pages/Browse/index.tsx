@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { PersonHit } from '@/types'
 import { ensurePeople, searchPeople } from '@/services/peopleSearch'
 import { ensureAka } from '@/services/searchEngine'
@@ -9,7 +9,7 @@ import { PosterCard } from '@/components/content/PosterCard'
 import { WideCard } from '@/components/content/WideCard'
 import { SearchBar } from '@/components/search/SearchBar'
 import {
-  browse, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
+  browse, type Kind, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
 import { loadStreaming } from '@/services/dataLoader'
 import { usePreferences } from '@/hooks/usePreferences'
@@ -29,8 +29,14 @@ function FilterGroup({ title, children }: { title: string; children: React.React
   )
 }
 
-export function BrowsePage() {
+const NOUN: Record<Kind, [string, string, string]> = {
+  movie: ['film', 'films', 'Films'], tv: ['series', 'series', 'Series'], all: ['title', 'titles', 'Titles'],
+}
+
+/** /discover (films), /tv (series) and /search (both, narrowed with ?type=films|series) */
+export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const [shown, setShown] = useState(PAGE)
   const [drawer, setDrawer] = useState(false)
 
@@ -44,15 +50,20 @@ export function BrowsePage() {
   const lang = params.get('lang') ?? ''
   const country = params.get('country') ?? ''
   const on = params.get('on') ?? ''
+  const typeParam = params.get('type')
+  const kind: Kind = routeKind ?? (typeParam === 'series' ? 'tv' : typeParam === 'films' ? 'movie' : q ? 'all' : 'movie')
+  const [one, many, Many] = NOUN[kind]
   const { prefs } = usePreferences()
 
-  // Provider → film ids streaming in the reader's country (loaded with the page, ~100 KB)
-  const [streaming, setStreaming] = useState<{ market: string; providers: Record<string, string[]> } | null>(null)
+  // Provider → title ids streaming in the reader's country (loaded with the page, ~100 KB)
+  const [streaming, setStreaming] = useState<{ key: string; providers: Record<string, string[]> } | null>(null)
+  const streamKey = `${prefs.market}:${kind}`
   useEffect(() => {
     let alive = true
-    loadStreaming(prefs.market).then((providers) => { if (alive) setStreaming({ market: prefs.market, providers }) })
+    setStreaming(null)
+    loadStreaming(prefs.market, kind).then((providers) => { if (alive) setStreaming({ key: streamKey, providers }) })
     return () => { alive = false }
-  }, [prefs.market])
+  }, [prefs.market, kind, streamKey])
   const providerNames = streaming ? Object.keys(streaming.providers) : []
   const onIds = useMemo(() => (on && streaming ? new Set(streaming.providers[on] ?? []) : undefined), [on, streaming])
   const waitingForProvider = !!on && !streaming
@@ -70,14 +81,17 @@ export function BrowsePage() {
   const genreKey = genres.join(',')
   const results = useMemo(
     () => browse({
-      q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined,
-      only: onIds, onlyKey: onIds ? `${streaming?.market}:${on}` : undefined,
+      kind, q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined,
+      only: onIds, onlyKey: onIds ? `${streaming?.key}:${on}` : undefined,
     }),
-    [q, genreKey, decade, mood, minRating, sort, lang, country, onIds, streaming?.market, on, v],
+    [kind, q, genreKey, decade, mood, minRating, sort, lang, country, onIds, streaming?.key, on, v],
   )
-  const counts = useMemo(() => genreCounts(), [v])
-  const languages = useMemo(() => languageCounts().slice(0, 14), [v])
-  const countries = useMemo(() => countryCounts().slice(0, 16), [v])
+  const countKind = kind === 'tv' ? 'tv' : 'movie'
+  const counts = useMemo(() => genreCounts(countKind), [countKind, v])
+  // Series genres include Reality-TV, Talk-Show and others films don't have: list what's there, biggest first
+  const genreList = useMemo(() => (countKind === 'tv' ? Object.keys(counts).sort((a, b) => counts[b] - counts[a]) : GENRE_ORDER), [countKind, counts])
+  const languages = useMemo(() => languageCounts(countKind).slice(0, 14), [countKind, v])
+  const countries = useMemo(() => countryCounts(countKind).slice(0, 16), [countKind, v])
 
   useEffect(() => { setShown(PAGE); setDrawer(false) }, [params])
 
@@ -98,16 +112,33 @@ export function BrowsePage() {
     if (q) return `Results for “${q}”`
     const tongue = lang ? `${languageName(lang)} ` : ''
     const from = country ? ` from ${countryName(country)}` : ''
-    if (on) return tongue || from ? `${tongue}${tongue ? 'films' : 'Films'}${from} on ${on}` : `Streaming on ${on}`
-    if (moodObj) return moodObj.label
+    if (on) return tongue || from ? `${tongue}${tongue ? many : Many}${from} on ${on}` : `${kind === 'tv' ? 'Series streaming' : 'Streaming'} on ${on}`
+    if (moodObj) return kind === 'tv' ? `${moodObj.label} series` : moodObj.label
     // "Thriller films from South Korea in the 2010s"; without a country, "… from the 2010s"
     const era = decadeObj ? (decadeObj.id === 'golden' ? ' before 1960' : ` ${from ? 'in' : 'from'} the ${decadeObj.label}`) : ''
-    if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} films${from}${era}`
-    if (tongue || from || era) return `${tongue ? `${tongue}films` : 'Films'}${from}${era}`
+    if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} ${many}${from}${era}`
+    if (tongue || from || era) return `${tongue ? `${tongue}${many}` : Many}${from}${era}`
+    if (kind === 'tv') return sort === 'newest' ? 'Newest series' : sort === 'rating' ? 'Highest rated series' : 'TV series'
     return sort === 'newest' ? 'Newest releases' : sort === 'rating' ? 'Highest rated films' : 'All films'
   })()
 
-  useDocumentMeta({ title: heading, description: `Browse ${results.length.toLocaleString()} films on MOVI.GURU.` })
+  useDocumentMeta({ title: heading, description: `Browse ${results.length.toLocaleString()} ${many} on MOVI.GURU.` })
+
+  // Films ⇄ series keeps the other filters (a genre that only series have is dropped by the filter itself)
+  const switchKind = (to: Kind) => {
+    const next = new URLSearchParams(params)
+    next.delete('on')
+    if (q) {
+      if (to === 'all') next.delete('type')
+      else next.set('type', to === 'tv' ? 'series' : 'films')
+      setParams(next)
+    } else {
+      next.delete('type')
+      const s = next.toString()
+      navigate(`${to === 'tv' ? '/tv' : '/discover'}${s ? `?${s}` : ''}`)
+    }
+  }
+  const kinds: [Kind, string][] = q ? [['all', 'Everything'], ['movie', 'Films'], ['tv', 'Series']] : [['movie', 'Films'], ['tv', 'Series']]
 
   const active = [
     ...genres.map((g) => ({ label: genreLabel(g), clear: () => toggleGenre(g) })),
@@ -123,7 +154,7 @@ export function BrowsePage() {
     <>
       <FilterGroup title="Genres">
         <div className="flex flex-wrap gap-2">
-          {GENRE_ORDER.map((g) => (
+          {genreList.map((g) => (
             <button key={g} className="chip !h-8 !px-3" aria-pressed={genres.includes(g)} onClick={() => toggleGenre(g)}>
               {genreLabel(g)} <span className="opacity-50 tabular text-[11px]">{counts[g]?.toLocaleString()}</span>
             </button>
@@ -199,7 +230,15 @@ export function BrowsePage() {
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
             <h1 className="font-display font-black text-[clamp(2.4rem,5vw,3.6rem)] leading-[0.95] [text-wrap:balance]">{heading}</h1>
-            <p className="text-[var(--dust)] mt-2 tabular">{results.length.toLocaleString()} {results.length === 1 ? 'film' : 'films'}</p>
+            <p className="text-[var(--dust)] mt-2 tabular">{results.length.toLocaleString()} {results.length === 1 ? one : many}</p>
+            <div className="mt-4 flex rounded-full border border-[var(--line)] p-0.5 w-max" role="group" aria-label="Show">
+              {kinds.map(([k, label]) => (
+                <button key={k} onClick={() => k !== kind && switchKind(k)} aria-pressed={k === kind}
+                  className={`h-8 px-4 rounded-full text-[13.5px] font-semibold transition-colors ${k === kind ? 'bg-[var(--light)] text-[var(--velvet)]' : 'text-[var(--dust)] hover:text-[var(--light)]'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <button className="chip lg:hidden" onClick={() => setDrawer(true)}><SlidersHorizontal size={15} /> Filters{active.length ? ` (${active.length})` : ''}</button>
@@ -229,7 +268,7 @@ export function BrowsePage() {
             {active.map((a) => (
               <button key={a.label} onClick={a.clear} className="chip !h-8" aria-pressed="true" aria-label={`Remove ${a.label}`}>{a.label} <X size={13} /></button>
             ))}
-            <button onClick={() => setParams(q ? { q } : {})} className="text-[13px] font-semibold text-[var(--dust)] hover:text-[var(--light)] ml-1">Clear all</button>
+            <button onClick={() => setParams(q ? { q, ...(typeParam && { type: typeParam }) } : {})} className="text-[13px] font-semibold text-[var(--dust)] hover:text-[var(--light)] ml-1">Clear all</button>
           </div>
         )}
 
@@ -264,7 +303,7 @@ export function BrowsePage() {
               </div>
             ) : results.length === 0 ? (
               <div className="py-20 text-center">
-                <p className="font-display font-extrabold text-3xl">No films match these filters</p>
+                <p className="font-display font-extrabold text-3xl">No {many} match these filters</p>
                 <p className="text-[var(--dust)] mt-2">Remove a filter or check the spelling of your search.</p>
                 {active.length > 0 && <button className="btn btn-quiet mt-6" onClick={() => setParams(q ? { q } : {})}>Clear filters</button>}
               </div>

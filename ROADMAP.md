@@ -1,7 +1,7 @@
 # MOVI.GURU roadmap
 
 Live at https://movi.guru/ (GitHub Pages, repo prashantkeshr/miag26.gu, deploys on push to `main`).
-Last updated 2026-12-04.
+Last updated 2026-12-06.
 
 ## Done
 
@@ -32,6 +32,9 @@ Last updated 2026-12-04.
 - [x] **Repo weight**: `public/data` left `main`; it is published to the `data` branch as one commit with no history
       (`node scripts/publish-data.mjs`, force-push). The deploy checks out both branches, on every push to `main`, daily
       at 03:00 IST (picks up data-only rebuilds) and on "Run workflow". Old history in `main` was left as it was.
+- [x] **Search ranking weighs fame**: a title with ~50x the votes can overtake one rank step ("breaking" → Breaking
+      Bad before the 2022 film Breaking; "up" still → Up). The "On this page" nav now tracks the section being read
+      (it stuck on "Details" because of the side column).
 
 ## Backlog plan
 
@@ -46,12 +49,21 @@ Batch A — done 2026-12-05:
 4. [x] **`compile_frontend_data.py --search-only`**: rebuilds the search files from the content shards already in
    `public/data` in ~20 seconds instead of a 40-minute full compile.
 
-Batch B — keeping data fresh:
-4. [ ] **Refresh routine**: `scripts/refresh-streaming` clears the provider cache, reruns `build_phase4_tmdb.py`,
-   recompiles and publishes data; the daily deploy then picks it up. Run monthly from Windows Task Scheduler on
-   this PC (needs the PC on; about an hour).
+Batch B — keeping data fresh (script done 2026-12-06):
+5. [x] **Refresh routine**: `scripts/refresh-streaming.ps1` re-asks TMDB for where-to-watch answers older than 25 days
+   (`build_phase4_tmdb.py --max-age 25`, overwrites in place so a stopped run keeps the old data), refreshes TV
+   series details and the latest season of running shows, recompiles films and TV, checks the build has ~50K films,
+   then publishes. The daily 03:00 IST deploy puts it live. Log: `logs/refresh-YYYY-MM-DD.log`.
+6. [ ] **Schedule it**: Windows Task Scheduler, monthly on the 1st at 2:00 AM (the owner sets this up; steps are
+   in the chat of 2026-12-06). Needs the PC on or asleep, about an hour.
 
-Batch C — its own phase (largest):
-5. [ ] **TV series** (Phase 7): IMDb `tvSeries`/`tvMiniSeries` titles, top ~10K by votes; TMDB `/tv` details,
-   seasons, credits, providers and trailers into the cache; `tv/` shards; `/tv/:id` pages with seasons and episodes;
-   a Films / Series switch in search and Discover; series in people filmographies.
+Batch C — TV series (Phase 7, built 2026-12-06):
+7. [x] **Data**: `build_phase7_tv.py` takes the 10,000 most-voted IMDb `tvSeries`/`tvMiniSeries`, finds them on TMDB
+   and caches details (cast with episode counts, crew, networks, trailers, providers, certificates) and every season's
+   episodes. `compile_tv_data.py` writes `tv/`, `tv-seasons/`, `search/tv.json`, `search/tv-streaming-*.json` and
+   `people-tv/` without touching the film files.
+8. [x] **Pages**: `/tv/:id` with an episode-ratings grid (seasons × episodes, click to jump), season picker and episode
+   guide, cast and crew, where to watch, details and similar series; `/tv` (Discover for series) and `/top/tv`.
+9. [x] **Everywhere else**: series in search suggestions and results (Everything / Films / Series), home "TV series"
+   shelf, watchlist and recently viewed, person pages ("TV series" tab with episode counts; TV-only people get a
+   page), 2,500 prerendered series pages in the sitemap.

@@ -4,7 +4,7 @@ import type { SearchIndexEntry } from '@/types'
 import { Poster } from '@/components/ui/Poster'
 import { Rating } from '@/components/ui/Rating'
 import { WatchRibbon } from '@/components/content/WatchRibbon'
-import { formatVotes, genreLabel } from '@/services/catalog'
+import { formatVotes, genreLabel, isSeries, titleHref, yearSpan } from '@/services/catalog'
 
 interface PosterCardProps {
   item: SearchIndexEntry
@@ -14,7 +14,8 @@ interface PosterCardProps {
 
 /** Vertical 2:3 card. Hover lifts the frame and slides a detail panel up over the poster. */
 export function PosterCard({ item, eager, role = 'listitem' }: PosterCardProps) {
-  const href = `/movie/${item.id}`
+  const href = titleHref(item)
+  const series = isSeries(item)
   return (
     <div className="poster-card" role={role}>
       <div className="pc-frame">
@@ -39,7 +40,12 @@ export function PosterCard({ item, eager, role = 'listitem' }: PosterCardProps) 
         <Link to={href} className="pc-title block mt-1 text-[14px] font-semibold leading-snug line-clamp-2" tabIndex={-1}>
           {item.title}
         </Link>
-        {item.year ? <p className="text-[12.5px] text-[var(--dust)] mt-0.5 tabular">{item.year}</p> : null}
+        {item.year ? (
+          <p className="text-[12.5px] text-[var(--dust)] mt-0.5 flex gap-2">
+            <span className="tabular">{series ? yearSpan(item) : item.year}</span>
+            {series && <span>{item.mini ? 'Limited series' : 'Series'}</span>}
+          </p>
+        ) : null}
       </div>
     </div>
   )
