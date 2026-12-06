@@ -1,9 +1,12 @@
 import type { Content, SearchIndexEntry } from '@/types'
 import { getAllContent, getAllSeries, getAllTitles, search, subscribeIndex } from '@/services/searchEngine'
+import { getMarket, isLocal, localScore } from '@/services/regional'
 
-export type SortKey = 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
+export type SortKey = 'local' | 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
 
+/** 'local' is labelled with the reader's country by the page ("Popular in India") */
 export const SORTS: { id: SortKey; label: string }[] = [
+  { id: 'local', label: 'Popular here' },
   { id: 'popular', label: 'Most voted' },
   { id: 'top', label: 'Top ranked' },
   { id: 'rating', label: 'Highest rating' },
@@ -110,6 +113,8 @@ export interface BrowseFilter {
   language?: string
   /** production country code, e.g. 'KR' */
   country?: string
+  /** Only titles from the reader's country or in its languages (Hindi, Tamil… for India) */
+  local?: boolean
   /** Only these film ids (e.g. streaming on a provider); give `onlyKey` so results cache correctly */
   only?: Set<string>
   onlyKey?: string
@@ -121,7 +126,7 @@ export interface BrowseFilter {
 }
 
 export function browse(f: BrowseFilter): SearchIndexEntry[] {
-  const key = JSON.stringify({ ...f, only: undefined })
+  const key = JSON.stringify({ ...f, only: undefined, market: getMarket() })
   return cached(key, () => {
     const kind = f.kind ?? (f.q?.trim() ? 'all' : 'movie')
     let pool = f.q?.trim() ? search(f.q).map((r) => r.item) : poolOf(kind)
@@ -137,6 +142,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
       if (f.minRating && rating(e) < f.minRating) return false
       if (f.language && e.language !== f.language) return false
       if (f.country && !e.countries?.includes(f.country)) return false
+      if (f.local && !isLocal(e)) return false
       if (f.only && !f.only.has(e.id)) return false
       return true
     })
@@ -144,6 +150,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
     if (!sort) return pool
     const m = (f.genres?.length || decade || mood ? 8000 : 25000) / (kind === 'tv' ? 4 : 1)
     const sorters: Record<SortKey, (a: SearchIndexEntry, b: SearchIndexEntry) => number> = {
+      local: (a, b) => localScore(b) - localScore(a),
       popular: (a, b) => votes(b) - votes(a),
       top: (a, b) => weighted(b, m) - weighted(a, m),
       rating: (a, b) => rating(b) - rating(a) || votes(b) - votes(a),

@@ -4,9 +4,10 @@ import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
 import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
-import { loadSearchPart, loadMarkets, loadSeriesIndex } from '@/services/dataLoader'
+import { loadSearchPart, loadMarkets, loadSeriesIndex, loadStreaming } from '@/services/dataLoader'
+import { setMarket, setStreamingHere } from '@/services/regional'
 import { initSearchEngine, extendSearchEngine, addSeries } from '@/services/searchEngine'
-import { useThemeSync } from '@/hooks/usePreferences'
+import { useThemeSync, usePreferences } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
 
 const HomePage = lazy(() => import('@/pages/Home').then((m) => ({ default: m.HomePage })))
@@ -52,6 +53,14 @@ function AppShell() {
   const [markets, setMarkets] = useState<Market[]>([])
   const [ready, setReady] = useState(false)
   useThemeSync()
+  const { prefs } = usePreferences()
+
+  // Rankings lean toward the reader's country and what streams there
+  useEffect(() => {
+    const m = prefs.market
+    setMarket(m)
+    loadStreaming(m, 'all').then((p) => setStreamingHere(m, new Set(Object.values(p).flat())))
+  }, [prefs.market])
 
   useEffect(() => {
     // Start on the 8,000 most-voted films, then fold in the other 42,000 in the background

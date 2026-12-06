@@ -35,6 +35,10 @@ Last updated 2026-12-06.
 - [x] **Search ranking weighs fame**: a title with ~50x the votes can overtake one rank step ("breaking" → Breaking
       Bad before the 2022 film Breaking; "up" still → Up). The "On this page" nav now tracks the section being read
       (it stuck on "Details" because of the side column).
+- [x] **Regional preference** (`services/regional.ts`): the header's country now shapes rankings. Discover and Series
+      open on "Popular in {country}" (votes and rating, plus a lift for titles made there or in its languages and
+      for ones streaming there); a home shelf "Popular in India" (films, new releases, series); an "All Indian"
+      filter; search settles near-ties toward local titles ("don" → Don 2006). Top 250 charts stay global.
 
 ## Backlog plan
 
@@ -56,6 +60,10 @@ Batch B — keeping data fresh (script done 2026-12-06):
    then publishes. The daily 03:00 IST deploy puts it live. Log: `logs/refresh-YYYY-MM-DD.log`.
 6. [ ] **Schedule it**: Windows Task Scheduler, monthly on the 1st at 2:00 AM (the owner sets this up; steps are
    in the chat of 2026-12-06). Needs the PC on or asleep, about an hour.
+
+Next — data the site has but doesn't show yet (needs a full compile):
+10. [ ] Budget and box office, exact release date, production companies, official website, spoken languages
+    (all in the TMDB cache); age ratings for films (new TMDB fetch, `release_dates`); more alternative titles.
 
 Batch C — TV series (Phase 7, built 2026-12-06):
 7. [x] **Data**: `build_phase7_tv.py` takes the 10,000 most-voted IMDb `tvSeries`/`tvMiniSeries`, finds them on TMDB

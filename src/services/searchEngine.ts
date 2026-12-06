@@ -2,6 +2,7 @@ import Fuse, { type IFuseOptions } from 'fuse.js'
 import type { SearchIndexEntry, SearchResult } from '@/types'
 import { fold, matchRank, nearMatcher, prefixMatch, vocabulary } from '@/services/wordMatch'
 import { loadAka } from '@/services/dataLoader'
+import { isLocal, onRegionChange } from '@/services/regional'
 
 let fuse: Fuse<SearchIndexEntry> | null = null
 /** Films and series together (search ranks both); `films` and `seriesList` are the split views */
@@ -73,6 +74,9 @@ function bump() {
   version++
   listeners.forEach((l) => l())
 }
+
+// The reader's country changes rankings: lists and searches recompute
+onRegionChange(() => bump())
 
 export function initSearchEngine(data: SearchIndexEntry[]) {
   indexData = data
@@ -284,8 +288,11 @@ function rankTitles(query: string, limit: number, fuzzy = false): SearchResult[]
     for (const n of names) if (!best.has(n.film) && near(n.words)) best.set(n.film, 3)
   }
   // Better matches first, but a far better-known title can overtake one rank step: about 50x the votes
-  // ("breaking" → Breaking Bad before the 2022 film Breaking; "up" still → Up before Up in the Air)
-  const key = (h: { i: number; rank: number }) => h.rank - 0.6 * Math.log10(votes(h.i) + 1)
+  // ("breaking" → Breaking Bad before the 2022 film Breaking; "up" still → Up before Up in the Air).
+  // Titles from the reader's country get a small lift, worth ~4x the votes: it settles near-ties
+  // (which "Drishyam") without overriding a clearly better match.
+  const key = (h: { i: number; rank: number }) =>
+    h.rank - 0.6 * Math.log10(votes(h.i) + 1) - (isLocal(indexData[h.i]) ? 0.35 : 0)
   const hits = [...best].map(([i, rank]) => ({ i, rank }))
   hits.sort((a, b) => key(a) - key(b))
   const out: SearchResult[] = hits.slice(0, limit).map(({ i, rank }) => ({

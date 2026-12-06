@@ -12,6 +12,7 @@ import {
   browse, type Kind, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
 import { loadStreaming } from '@/services/dataLoader'
+import { region } from '@/services/regional'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
@@ -45,7 +46,9 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const decade = params.get('decade') ?? ''
   const mood = params.get('mood') ?? ''
   const minRating = Number(params.get('min') ?? 0)
-  const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'popular')
+  // Without a search, lists open on what's popular in the reader's country
+  const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'local')
+  const local = params.get('local') === '1'
   const view = params.get('view') === 'list' ? 'list' : 'grid'
   const lang = params.get('lang') ?? ''
   const country = params.get('country') ?? ''
@@ -54,6 +57,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const kind: Kind = routeKind ?? (typeParam === 'series' ? 'tv' : typeParam === 'films' ? 'movie' : q ? 'all' : 'movie')
   const [one, many, Many] = NOUN[kind]
   const { prefs } = usePreferences()
+  const here = region(prefs.market)
 
   // Provider → title ids streaming in the reader's country (loaded with the page, ~100 KB)
   const [streaming, setStreaming] = useState<{ key: string; providers: Record<string, string[]> } | null>(null)
@@ -81,10 +85,10 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const genreKey = genres.join(',')
   const results = useMemo(
     () => browse({
-      kind, q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined,
+      kind, q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined, local,
       only: onIds, onlyKey: onIds ? `${streaming?.key}:${on}` : undefined,
     }),
-    [kind, q, genreKey, decade, mood, minRating, sort, lang, country, onIds, streaming?.key, on, v],
+    [kind, q, genreKey, decade, mood, minRating, sort, lang, country, local, onIds, streaming?.key, on, v],
   )
   const countKind = kind === 'tv' ? 'tv' : 'movie'
   const counts = useMemo(() => genreCounts(countKind), [countKind, v])
@@ -110,7 +114,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const decadeObj = DECADES.find((d) => d.id === decade)
   const heading = (() => {
     if (q) return `Results for “${q}”`
-    const tongue = lang ? `${languageName(lang)} ` : ''
+    const tongue = lang ? `${languageName(lang)} ` : local && here ? `${here.adjective} ` : ''
     const from = country ? ` from ${countryName(country)}` : ''
     if (on) return tongue || from ? `${tongue}${tongue ? many : Many}${from} on ${on}` : `${kind === 'tv' ? 'Series streaming' : 'Streaming'} on ${on}`
     if (moodObj) return kind === 'tv' ? `${moodObj.label} series` : moodObj.label
@@ -118,8 +122,8 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
     const era = decadeObj ? (decadeObj.id === 'golden' ? ' before 1960' : ` ${from ? 'in' : 'from'} the ${decadeObj.label}`) : ''
     if (genres.length) return `${tongue}${genres.map(genreLabel).join(' + ')} ${many}${from}${era}`
     if (tongue || from || era) return `${tongue ? `${tongue}${many}` : Many}${from}${era}`
-    if (kind === 'tv') return sort === 'newest' ? 'Newest series' : sort === 'rating' ? 'Highest rated series' : 'TV series'
-    return sort === 'newest' ? 'Newest releases' : sort === 'rating' ? 'Highest rated films' : 'All films'
+    if (kind === 'tv') return sort === 'newest' ? 'Newest series' : sort === 'rating' ? 'Highest rated series' : sort === 'local' && here ? `Series popular in ${here.name}` : 'TV series'
+    return sort === 'newest' ? 'Newest releases' : sort === 'rating' ? 'Highest rated films' : sort === 'local' && here ? `Films popular in ${here.name}` : 'All films'
   })()
 
   useDocumentMeta({ title: heading, description: `Browse ${results.length.toLocaleString()} ${many} on MOVI.GURU.` })
@@ -147,6 +151,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
     minRating > 0 && { label: `Rated ${minRating}+`, clear: () => set('min', null) },
     lang && { label: languageName(lang), clear: () => set('lang', null) },
     country && { label: countryName(country), clear: () => set('country', null) },
+    local && here && { label: `${here.adjective} only`, clear: () => set('local', null) },
     on && { label: `On ${on}`, clear: () => set('on', null) },
   ].filter(Boolean) as { label: string; clear: () => void }[]
 
@@ -186,6 +191,12 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
       </FilterGroup>
       <FilterGroup title="Country">
         <div className="flex flex-wrap gap-1.5">
+          {here && (
+            <button className="chip !h-8 !px-3" aria-pressed={local} onClick={() => set('local', local ? null : '1')}
+              title={here.languages.length ? `Made in ${here.name} or in its languages` : `Made in ${here.name}`}>
+              All {here.adjective}
+            </button>
+          )}
           {countries.map(([code, n]) => (
             <button key={code} className="chip !h-8 !px-3" aria-pressed={country === code} onClick={() => set('country', country === code ? null : code)}>
               {countryName(code)} <span className="opacity-50 tabular text-[11px]">{n.toLocaleString()}</span>
@@ -250,7 +261,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
               className="h-[34px] pl-3 pr-8 rounded-full bg-[var(--seat)] border border-[var(--line)] text-[13px] font-semibold outline-none focus-visible:border-[var(--tungsten)]"
             >
               {q && <option value="">Best match</option>}
-              {SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {SORTS.map((s) => <option key={s.id} value={s.id}>{s.id === 'local' && here ? `Popular in ${here.name}` : s.label}</option>)}
             </select>
             <div className="flex rounded-full border border-[var(--line)] p-0.5" role="group" aria-label="Layout">
               {(['grid', 'list'] as const).map((v) => (

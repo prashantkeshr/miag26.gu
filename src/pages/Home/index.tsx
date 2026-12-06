@@ -13,6 +13,7 @@ import {
 } from '@/services/catalog'
 import { CollectionTile, useCollections } from '@/components/content/CollectionTile'
 import { usePreferences } from '@/hooks/usePreferences'
+import { region } from '@/services/regional'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
@@ -39,6 +40,42 @@ function RankRail({ items }: { items: SearchIndexEntry[] }) {
         </div>
       ))}
     </Rail>
+  )
+}
+
+/** What's popular in the reader's country: local films, new local releases, local series. Not shown for the
+ *  US, where "local" is most of the catalogue already. */
+function LocalShelf() {
+  const { prefs } = usePreferences()
+  const here = region(prefs.market)
+  const [shelf, setShelf] = useState<'films' | 'new' | 'series'>('films')
+  const v = useCatalogVersion()
+  const items = useMemo(() => {
+    if (shelf === 'series') return browse({ kind: 'tv', local: true, sort: 'local' }).slice(0, 20)
+    const films = browse({ local: true, sort: 'local' })
+    if (shelf === 'films') return films.slice(0, 20)
+    const latest = Math.max(0, ...films.map((e) => e.year ?? 0))
+    return films.filter((e) => (e.year ?? 0) >= latest - 1).slice(0, 20)
+  }, [shelf, v, prefs.market])
+  if (!here || prefs.market === 'US') return null
+  const tabs = [
+    { id: 'films', label: `${here.adjective} films`, href: '/discover?local=1', blurb: `The best-known ${here.adjective} films, with a lift for ones you can stream in ${here.name}` },
+    { id: 'new', label: 'New releases', href: '/discover?local=1&sort=newest', blurb: `${here.adjective} films from the last two years` },
+    { id: 'series', label: `${here.adjective} series`, href: '/tv?local=1', blurb: `${here.adjective} TV series, most popular first` },
+  ] as const
+  const current = tabs.find((t) => t.id === shelf)!
+  return (
+    <section className="shell mt-20">
+      <SectionHeader title={`Popular in ${here.name}`} description={current.blurb} href={current.href} />
+      <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 mb-6 [scrollbar-width:none]" role="toolbar" aria-label="Pick a list">
+        {tabs.map((t) => (
+          <button key={t.id} className="chip" aria-pressed={t.id === shelf} onClick={() => setShelf(t.id)}>{t.label}</button>
+        ))}
+      </div>
+      <div key={shelf + prefs.market} className="swap-enter">
+        {items.length ? <PosterRail items={items} label={current.label} /> : <div className="skeleton h-72" />}
+      </div>
+    </section>
   )
 }
 
@@ -183,6 +220,8 @@ export function HomePage() {
         <SectionHeader title="Top 10 on MOVI.GURU" description="Ranked by weighted rating, so films need both high scores and lots of votes" href="/top" />
         <RankRail items={top10} />
       </section>
+
+      <LocalShelf />
 
       {recent.length > 0 && (
         <section className="shell mt-20">
