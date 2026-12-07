@@ -1,6 +1,17 @@
 import { Link } from 'react-router-dom'
 import { Logo } from '@/components/layout/Logo'
 
+const POLICIES = [
+  { label: 'About', href: '/about' },
+  { label: 'Privacy', href: '/privacy' },
+  { label: 'Terms', href: '/terms' },
+  { label: 'Sources', href: '/sources' },
+  { label: 'Disclaimer', href: '/disclaimer' },
+  { label: 'Corrections', href: '/corrections' },
+  { label: 'Accessibility', href: '/accessibility' },
+  { label: 'Contact', href: '/contact' },
+]
+
 const LINKS = [
   { label: 'Top 250', href: '/top' },
   { label: 'Browse all films', href: '/discover' },
@@ -32,7 +43,16 @@ export function Footer() {
         </div>
       </div>
       <div className="border-t border-[var(--line-lo)]">
-        <p className="shell py-5 text-[12.5px] text-[var(--dim)]">© {new Date().getFullYear()} MOVI.GURU</p>
+        <div className="shell py-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="text-[12.5px] text-[var(--dim)]">© {new Date().getFullYear()} MOVI.GURU, a free, non-commercial project by Dhurta.org</p>
+          <nav aria-label="Policies">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {POLICIES.map((l) => (
+                <li key={l.href}><Link to={l.href} className="text-[12.5px] text-[var(--dust)] hover:text-[var(--tungsten)] transition-colors">{l.label}</Link></li>
+              ))}
+            </ul>
+          </nav>
+        </div>
       </div>
     </footer>
   )

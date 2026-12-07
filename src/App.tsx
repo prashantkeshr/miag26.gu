@@ -20,6 +20,7 @@ const PersonPage = lazy(() => import('@/pages/Person').then((m) => ({ default: m
 const CollectionPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionPage })))
 const CollectionsPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionsPage })))
 const DevelopersPage = lazy(() => import('@/pages/Developers').then((m) => ({ default: m.DevelopersPage })))
+const LegalPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.LegalPage })))
 
 function PageLoader() {
   return (
@@ -111,6 +112,14 @@ function AppShell() {
             <Route path="/collection/:id" element={<CollectionPage />} />
             <Route path="/collections" element={<CollectionsPage />} />
             <Route path="/developers" element={<DevelopersPage />} />
+            <Route path="/privacy" element={<LegalPage />} />
+            <Route path="/terms" element={<LegalPage />} />
+            <Route path="/about" element={<LegalPage />} />
+            <Route path="/sources" element={<LegalPage />} />
+            <Route path="/disclaimer" element={<LegalPage />} />
+            <Route path="/corrections" element={<LegalPage />} />
+            <Route path="/accessibility" element={<LegalPage />} />
+            <Route path="/contact" element={<LegalPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
