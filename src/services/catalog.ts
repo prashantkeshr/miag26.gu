@@ -1,6 +1,11 @@
 import type { Content, SearchIndexEntry } from '@/types'
 import { getAllContent, getAllSeries, getAllTitles, search, subscribeIndex } from '@/services/searchEngine'
 import { getMarket, isLocal, localScore } from '@/services/regional'
+import { meanRating, relatedFrom, weightedScore } from '@/seo/rank'
+import { formatMoney } from '@/seo/text'
+export {
+  GENRE_ORDER, GENRE_LABEL, genreLabel, LANGUAGE_NAMES, languageName, countryName, formatMoney, formatVotes,
+} from '@/seo/text'
 
 export type SortKey = 'local' | 'popular' | 'top' | 'rating' | 'newest' | 'oldest' | 'title'
 
@@ -56,15 +61,6 @@ export const MOODS: Mood[] = [
     match: (g) => g.has('Animation') },
 ]
 
-export const GENRE_ORDER = [
-  'Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama',
-  'Family', 'Fantasy', 'Film-Noir', 'History', 'Horror', 'Music', 'Musical', 'Mystery',
-  'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western',
-]
-
-export const GENRE_LABEL: Record<string, string> = { 'Sci-Fi': 'Science fiction', 'Film-Noir': 'Film noir' }
-export const genreLabel = (g: string) => GENRE_LABEL[g] ?? g
-
 const votes = (e: SearchIndexEntry) => e.popularity ?? 0
 const rating = (e: SearchIndexEntry) => e.rating ?? 0
 
@@ -89,13 +85,13 @@ function mean(e: SearchIndexEntry) {
   const k = isSeries(e) ? 'tv' : 'movie'
   if (means[k]) return means[k]!
   const all = poolOf(k)
-  return (means[k] = all.reduce((s, x) => s + rating(x), 0) / Math.max(1, all.length))
+  return (means[k] = meanRating(all))
 }
 
 /** IMDb-style Bayesian weighted rating: pulls low-vote titles toward the catalogue mean. */
 export function weighted(e: SearchIndexEntry, m = 25000) {
   const v = votes(e)
-  return (v / (v + m)) * rating(e) + (m / (v + m)) * mean(e)
+  return weightedScore(rating(e), v, mean(e), m)
 }
 
 const memo = new Map<string, SearchIndexEntry[]>()
@@ -187,26 +183,7 @@ export function hiddenGems(limit = 20) {
       .slice(0, limit))
 }
 
-export const LANGUAGE_NAMES: Record<string, string> = {
-  en: 'English', hi: 'Hindi', te: 'Telugu', ta: 'Tamil', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', mr: 'Marathi',
-  ja: 'Japanese', ko: 'Korean', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ru: 'Russian',
-  zh: 'Chinese', sv: 'Swedish', da: 'Danish', fa: 'Persian', tr: 'Turkish', nl: 'Dutch', pl: 'Polish', ar: 'Arabic',
-  no: 'Norwegian', fi: 'Finnish', cs: 'Czech', hu: 'Hungarian', th: 'Thai', id: 'Indonesian', ur: 'Urdu', pa: 'Punjabi',
-  gu: 'Gujarati', el: 'Greek', he: 'Hebrew', ro: 'Romanian', tl: 'Tagalog', uk: 'Ukrainian', vi: 'Vietnamese',
-}
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
-export const languageName = (code: string) => {
-  if (LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code]
-  try { return languageNames.of(code) ?? code.toUpperCase() } catch { return code.toUpperCase() }
-}
 
-/** $839 million, $1.02 billion, $850,000 */
-export function formatMoney(usd?: number | null) {
-  if (!usd) return ''
-  if (usd >= 1e9) return `$${Number((usd / 1e9).toFixed(2))} billion`
-  if (usd >= 1e6) return `$${Number((usd / 1e6).toFixed(usd >= 1e8 ? 0 : 1))} million`
-  return `$${Math.round(usd).toLocaleString('en-US')}`
-}
 
 /** $839M, $1.02B */
 export const formatMoneyShort = (usd?: number | null) =>
@@ -228,13 +205,6 @@ export function languageCounts(kind: Kind = 'movie'): [string, number][] {
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
 }
 
-const regionNames = new Intl.DisplayNames(['en'], { type: 'region' })
-const COUNTRY_SHORT: Record<string, string> = { US: 'USA', GB: 'UK' }
-/** 'KR' → 'South Korea', 'US' → 'USA' */
-export function countryName(code: string) {
-  if (COUNTRY_SHORT[code]) return COUNTRY_SHORT[code]
-  try { return regionNames.of(code) ?? code } catch { return code }
-}
 
 /** Production-country counts (a co-production counts for each country), most common first */
 export function countryCounts(kind: Kind = 'movie'): [string, number][] {
@@ -254,17 +224,7 @@ export function postersFor(f: BrowseFilter, n = 3) {
 }
 
 export function related(content: Pick<Content, 'id' | 'genres' | 'year'>, limit = 16, kind: Kind = 'movie'): SearchIndexEntry[] {
-  const mine = new Set(content.genres)
-  const scored: { e: SearchIndexEntry; s: number }[] = []
-  for (const e of poolOf(kind)) {
-    if (e.id === content.id || !e.posterPath) continue
-    const shared = (e.genres ?? []).filter((g) => mine.has(g)).length
-    if (!shared) continue
-    const exact = shared === mine.size && (e.genres?.length ?? 0) === mine.size ? 1.5 : 0
-    const era = content.year && e.year ? Math.max(0, 1 - Math.abs(content.year - e.year) / 30) : 0
-    scored.push({ e, s: shared * 2 + exact + era + rating(e) * 0.4 + Math.log10(votes(e) + 1) * 0.6 })
-  }
-  return scored.sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.e)
+  return relatedFrom(poolOf(kind), content, limit)
 }
 
 export function byIds(ids: string[]) {
@@ -272,12 +232,6 @@ export function byIds(ids: string[]) {
   return ids.map((id) => map.get(id)).filter((e): e is SearchIndexEntry => !!e)
 }
 
-export function formatVotes(n?: number) {
-  if (!n) return ''
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-  if (n >= 1_000) return `${Math.round(n / 1_000)}K`
-  return String(n)
-}
 
 export function formatRuntime(min?: number) {
   if (!min) return ''
