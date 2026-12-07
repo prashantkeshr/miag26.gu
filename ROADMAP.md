@@ -1,7 +1,7 @@
 # MOVI.GURU roadmap
 
 Live at https://movi.guru/ (GitHub Pages, repo prashantkeshr/miag26.gu, deploys on push to `main`).
-Last updated 2026-12-06.
+Last updated 2026-12-07.
 
 ## Done
 
@@ -39,6 +39,26 @@ Last updated 2026-12-06.
       open on "Popular in {country}" (votes and rating, plus a lift for titles made there or in its languages and
       for ones streaming there); a home shelf "Popular in India" (films, new releases, series); an "All Indian"
       filter; search settles near-ties toward local titles ("don" → Don 2006). Top 250 charts stay global.
+
+## Search visibility (2026-12-07)
+
+Spec `docs/superpowers/specs/2026-12-07-search-visibility-design.md`, plan `docs/superpowers/plans/2026-12-07-search-visibility.md`.
+Owner steps (Search Console, Bing, web-filter categories, links): `docs/search-setup.md`.
+
+- [x] Shared SEO layer `src/seo/` (pure TS, used by the app and the Node prerender): titles, descriptions, answer-first
+      lead sentences, question headings ("Is RRR available in Hindi?", "{T} budget and box office collection"),
+      JSON-LD (Movie, TVSeries, Person, ItemList, BreadcrumbList, Organization/WebSite). No aggregateRating, no FAQPage.
+- [x] 843 ranked list pages (top 100 by vote-weighted rating, only lists with 20+ titles): languages, genres, genre in
+      Indian languages, years, decades, dubbed, streaming services per market, TV lists.
+- [x] Policy pages: privacy, terms, about, sources, disclaimer, corrections (grievance officer), accessibility, contact.
+- [x] Budgeted prerender (`scripts/seo/`): ~17,700 static pages within 960 MB (films by votes, series, film series,
+      people), sitemap index, folder-index copies; the app swaps in without a flash (`src/app/staticHandoff.ts`).
+- [x] Crawl files: robots.txt (search + AI crawlers allowed), llms.txt, .well-known/security.txt, IndexNow after deploy.
+- [x] Corporate-device hardening: CSP meta, self-hosted fonts, strict referrer, no third-party requests before a click.
+- [ ] Owner: Search Console + Bing Webmaster + web-filter categorisation (see `docs/search-setup.md`).
+
+Future work gate: **ads or affiliate links need commercial arrangements with IMDb and TMDB first** (both licences are
+non-commercial as used today).
 
 ## Backlog plan
 
