@@ -45,6 +45,8 @@ function trailerLd(title: string, key: string | undefined, uploadDate: string | 
   }
 }
 
+const youtubeTrailer = (c: Content) => c.trailers?.find((t) => t.site === 'youtube' && t.publishedAt)
+
 export function movieLd(c: Content): Ld {
   const directorIds = new Map((c.crew ?? []).filter((x) => x.role === 'director').map((x) => [x.name, x.personId]))
   const names = [c.originalTitle, ...(c.alternativeTitles ?? [])].filter((t): t is string => !!t && t !== c.title)
@@ -63,7 +65,8 @@ export function movieLd(c: Content): Ld {
     actor: [...(c.cast ?? [])].sort((a, b) => (a.order ?? 99) - (b.order ?? 99)).slice(0, 10).map((x) => person(x.name, x.personId)),
     productionCompany: (c.productionCompanies ?? []).map((name) => ({ '@type': 'Organization', name })),
     contentRating: c.certifications?.find((x) => x.market === 'IN')?.rating,
-    trailer: trailerLd(c.title, c.trailers?.find((t) => t.site === 'youtube')?.key, c.releaseDate || (c.year ? `${c.year}-01-01` : undefined)),
+    // only with the date YouTube reports: a release date is not an upload date
+    trailer: trailerLd(c.title, youtubeTrailer(c)?.key, youtubeTrailer(c)?.publishedAt),
     sameAs: (c.externalIds ?? []).map((e) => externalUrl(e, 'movie')),
   })
 }
@@ -83,7 +86,6 @@ export function seriesLd(s: Series): Ld {
     actor: (s.cast ?? []).slice(0, 10).map((x) => person(x.name, x.personId)),
     creator: (s.crew ?? []).filter((x) => x.job === 'Creator').map((x) => person(x.name, x.personId)),
     contentRating: s.certification?.IN,
-    trailer: trailerLd(s.title, s.trailers?.[0], s.firstAirDate || undefined),
     sameAs: [s.imdbId ? `https://www.imdb.com/title/${s.imdbId}/` : undefined, `https://www.themoviedb.org/tv/${s.tmdbId}`],
   })
 }

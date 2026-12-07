@@ -55,7 +55,8 @@ export function renderPage(shell: string, p: PageInput): string {
     .replace(/\s*<title>[\s\S]*?<\/title>/, '')
     .replace(REPLACED_META, '')
     .replace(/\s*<link rel="canonical"[^>]*>/g, '')
-    .replace('</head>', `    ${head}\n  </head>`)
+    // function replacers: a title like "Who the #$&% Is…" must not be read as a $-pattern
+    .replace('</head>', () => `    ${head}\n  </head>`)
     .replace('<div id="root"></div>', () => `<div id="root" data-static="${p.handoff}">${p.body}</div>`)
 }
 
@@ -205,7 +206,7 @@ export function seriesBody(s: Series, ctx: BodyContext): string {
     + `<h1>${esc(T)}</h1>`
     + (s.originalTitle && s.originalTitle !== T ? `<p class="s-sub">Original title: ${esc(s.originalTitle)}</p>` : '')
     + `<p class="s-lead">${esc(seriesLead(s))}</p>`
-    + facts([span, s.seasonCount ? `${s.seasonCount} ${s.seasonCount === 1 ? 'season' : 'seasons'}` : '', s.episodeCount ? `${s.episodeCount} episodes` : '',
+    + facts([span, s.seasonCount ? `${s.seasonCount} ${s.seasonCount === 1 ? 'season' : 'seasons'}` : '', s.episodeCount ? `${s.episodeCount} episode${s.episodeCount === 1 ? '' : 's'}` : '',
       s.language ? esc(languageName(s.language)) : '', s.rating ? `IMDb ${s.rating.toFixed(1)}/10${s.votes ? ` (${formatVotes(s.votes)} votes)` : ''}` : ''])
     + (s.genres?.length ? `<p class="s-tags">${s.genres.map((g) => a(genreHubPath(g, 'tv'), genreLabel(g))).join('')}</p>` : '')
     + `</div></div>`

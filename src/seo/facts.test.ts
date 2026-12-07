@@ -77,3 +77,12 @@ test('hubLinks puts the genre-in-language list right after the language list', (
   assert.deepEqual(links.map((l) => l.href), ['/language/telugu', '/genre/action/telugu', '/genre/action'])
   assert.equal(links[1].label, 'Best Telugu action movies')
 })
+
+test('leads count one episode and pick a/an by sound', () => {
+  const one = { ...breakingBad, seasonCount: 1, episodeCount: 1, endYear: 2013, startYear: 2013, networks: [], rating: undefined, mini: true } as typeof breakingBad
+  assert.match(seriesLead(one), /with 1 episode\./)
+  const film = (lang: string) => filmLead({ ...bare, year: undefined, languages: [lang] } as unknown as Content)
+  assert.equal(film('uk'), 'Untitled is a Ukrainian film.')
+  assert.equal(film('ur'), 'Untitled is an Urdu film.')
+  assert.equal(film('en'), 'Untitled is an English film.')
+})

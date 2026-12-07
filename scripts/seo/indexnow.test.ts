@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { batches, sitemapUrls, indexNowKey } from './indexnow.ts'
+import { batches, sitemapUrls, indexNowKey, newUrls } from './indexnow.ts'
 
 test('sitemapUrls reads every <loc> from a sitemap', () => {
   const xml = '<urlset><url><loc>https://movi.guru/</loc></url><url><loc>https://movi.guru/movie/MOV-00726588</loc></url></urlset>'
@@ -16,4 +16,8 @@ test('batches splits URLs into IndexNow requests of at most 10,000', () => {
 
 test('the key file in public/ holds its own name', () => {
   assert.match(indexNowKey(), /^[0-9a-f]{32}$/)
+})
+
+test('newUrls submits only URLs the live sitemaps did not have', () => {
+  assert.deepEqual(newUrls(['https://movi.guru/a', 'https://movi.guru/b'], new Set(['https://movi.guru/a'])), ['https://movi.guru/b'])
 })

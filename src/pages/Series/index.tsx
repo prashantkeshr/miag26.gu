@@ -212,7 +212,7 @@ export function SeriesPage() {
     description: meta?.description,
     image: show?.posterPath ?? undefined,
     type: 'video.tv_show',
-    jsonLd: show ? [seriesLd(show), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'TV series', url: '/tv' }, { name: show.title, url: `/tv/${show.id}` }])] : null,
+    jsonLd: show ? [seriesLd(show), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'TV series', url: '/tv' }, { name: show.title, url: `/tv/${show.tmdbId}` }])] : null,
   })
 
   useReleaseStatic(state === 'ready' && show?.id === id, state === 'missing')

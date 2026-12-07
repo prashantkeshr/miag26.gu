@@ -13,6 +13,7 @@ export interface DocumentMetaOptions {
 }
 
 const SITE_NAME = 'MOVI.GURU'
+const SITE_URL = 'https://movi.guru'
 const DEFAULT_DESC =
   'A global registry of movies and audiovisual content. Search any movie, discover where to stream it across 6 markets.'
 const DEFAULT_IMAGE =
@@ -63,6 +64,17 @@ export function useDocumentMeta({
     const ldId = 'movi-ld-json'
     let ldScript = document.getElementById(ldId) as HTMLScriptElement | null
 
+    // The prerendered page's canonical would otherwise follow the reader to every page they open in the app
+    let canonical = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
+    if (noindex) canonical?.remove()
+    else {
+      if (!canonical) {
+        canonical = document.createElement('link')
+        canonical.rel = 'canonical'
+        document.head.appendChild(canonical)
+      }
+      canonical.href = `${SITE_URL}${window.location.pathname === '/' ? '' : window.location.pathname.replace(/\/$/, '')}` || SITE_URL
+    }
     upsertMeta('meta[name="robots"]', 'name', 'robots', noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large')
 
     if (ld) {

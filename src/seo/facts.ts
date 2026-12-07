@@ -13,8 +13,8 @@ export function list(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
 
-/** "a" or "an" for the word that follows */
-const article = (next: string) => (/^(?:[aeiou]|8|1[18]\d\d\b)/i.test(next) ? 'an' : 'a')
+/** "a" or "an" by sound: an Urdu, an 1800s, but a Ukrainian, a European, a one-off */
+const article = (next: string) => (/^(?:uk|uy|eu|one)/i.test(next) ? 'a' : /^(?:[aeiou]|8|1[18]\d\d\b)/i.test(next) ? 'an' : 'a')
 
 const genreWords = (genres: string[] = []) => list(genres.slice(0, 2).map((g) => genreLabel(g).toLowerCase()))
 
@@ -111,7 +111,7 @@ export function seriesLead(s: Series): string {
   if (s.networks?.length) out += ` on ${list(s.networks.slice(0, 2).map((n) => n.name))}`
   const span = seriesSpan(s)
   if (span) out += ` (${span})`
-  const eps = s.episodeCount ? `${s.episodeCount} episodes` : ''
+  const eps = s.episodeCount ? `${s.episodeCount} episode${s.episodeCount === 1 ? '' : 's'}` : ''
   if ((s.seasonCount ?? 0) > 1) out += `, with ${s.seasonCount} seasons${eps ? ` and ${eps}` : ''}`
   else if (eps) out += `, with ${eps}`
   return `${out}.${ratingSentence(s.rating, s.votes)}`

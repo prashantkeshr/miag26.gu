@@ -17,6 +17,7 @@ import {
   type PageInput, type PersonCredit,
 } from './html.ts'
 import { writeSitemaps } from './sitemaps.ts'
+import { listedFirst } from './order.ts'
 import { llmsTxt, securityTxt } from './crawl.ts'
 
 const DIST = 'dist'
@@ -24,6 +25,9 @@ const DATA = join(DIST, 'data')
 const LIMIT = 960_000_000
 const MAX_COLLECTIONS = 600
 const RELATED = 18 // the app's "More like this" rail shows 18
+/** Titles ranked this high in any list get their page before more-voted titles that no list shows */
+const LISTED_FILMS = 30
+const LISTED_SERIES = 50
 /** Share of the space left after the fixed pages and hubs; a group's unspent share passes to the next */
 const SHARES = { films: 0.62, series: 0.22, collections: 0.03, people: 0.13 }
 /** Kept free for folder copies, sitemaps, llms.txt and security.txt, which are written last */
@@ -96,33 +100,37 @@ for (const lp of LEGAL_PAGES) {
   write('pages', { path: lp.path, ...pageMeta(lp.title, lp.description), type: 'article', jsonLd: [crumbs([lp.title, lp.path])], handoff: 'page', body: legalBody(lp) })
 }
 
-// ─── Hub pages ───────────────────────────────────────────────────────────────
-for (const hub of hubs) {
-  const pool = hub.filter.kind === 'tv' ? site.series : site.films
-  const entries = hubEntries(hub, pool, hubIds(hub, site.streaming))
-  const related = hub.related.map((p) => hubByPath.get(p)).filter((h): h is Hub => !!h)
-  write('hubs', {
-    path: hub.path, ...hubMeta(hub), jsonLd: [itemListLd(entries, titleHref), crumbs([hub.h1, hub.path])], handoff: 'page',
-    image: entries[0]?.posterPath, body: hubBody(hub, entries, related),
-  })
-}
+// ─── Hub pages: ranked now, written last ─────────────────────────────────────
+// Titles near the top of a list get their static page first, and a list's ItemList names only titles that have
+// one (the visible list keeps all 100: the app draws any title). Space for the lists is set aside up front.
+const hubViews = hubs.map((hub) => ({
+  hub,
+  entries: hubEntries(hub, hub.filter.kind === 'tv' ? site.series : site.films, hubIds(hub, site.streaming)),
+  related: hub.related.map((p) => hubByPath.get(p)).filter((h): h is Hub => !!h),
+}))
+const bestRank = new Map<string, number>()
+for (const v of hubViews) v.entries.forEach((e, i) => bestRank.set(e.id, Math.min(bestRank.get(e.id) ?? Infinity, i + 1)))
+const hubPage = (v: (typeof hubViews)[number], hasPage: (e: SearchIndexEntry) => boolean): PageInput => ({
+  path: v.hub.path, ...hubMeta(v.hub), handoff: 'page', image: v.entries[0]?.posterPath, body: hubBody(v.hub, v.entries, v.related),
+  jsonLd: [itemListLd(v.entries.filter(hasPage), titleHref), crumbs([v.hub.h1, v.hub.path])],
+})
+const hubBytes = hubViews.reduce((n, v) => n + Buffer.byteLength(renderPage(shell, hubPage(v, () => true))), 0)
 
 // ─── Titles and people, each group within its share of what is left ──────────
-const left = LIMIT - RESERVE - budget.total
+const left = LIMIT - RESERVE - hubBytes - budget.total
 let carry = 0
 function allowanceFor(group: keyof typeof SHARES) {
   const a = Math.floor(left * SHARES[group]) + carry
   return { a, done: () => { carry = Math.max(0, a - groupBytes(group)) } }
 }
 
-const byVotes = (xs: SearchIndexEntry[]) => [...xs].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || (a.id < b.id ? -1 : 1))
 const filmsWithPoster = site.films.filter((e) => e.posterPath)
 const seriesWithPoster = site.series.filter((e) => e.posterPath)
 const entryById = new Map([...site.films, ...site.series].map((e) => [e.id, e]))
 
 {
   const { a, done } = allowanceFor('films')
-  for (const e of byVotes(site.films)) {
+  for (const e of listedFirst(site.films, bestRank, LISTED_FILMS)) {
     const c = read.film(e.id)
     if (!c) continue
     const ok = write('films', {
@@ -137,7 +145,7 @@ const entryById = new Map([...site.films, ...site.series].map((e) => [e.id, e]))
 
 {
   const { a, done } = allowanceFor('series')
-  for (const e of byVotes(site.series)) {
+  for (const e of listedFirst(site.series, bestRank, LISTED_SERIES)) {
     const s = read.series(e.id)
     if (!s) continue
     const ok = write('series', {
@@ -152,13 +160,14 @@ const entryById = new Map([...site.films, ...site.series].map((e) => [e.id, e]))
 
 {
   const { a, done } = allowanceFor('collections')
+  const filmPages = new Set(written.films ?? [])
   for (const col of site.collections.slice(0, MAX_COLLECTIONS)) {
     const parts = col.parts.map((id) => entryById.get(id)).filter((x): x is SearchIndexEntry => !!x)
     if (!parts.length) continue
     const name = col.name.replace(/\s+Collection$/i, '')
     const ok = write('collections', {
       path: `/collection/${col.id}`, ...pageMeta(`${name}: every film in order`, `All ${parts.length} ${name} films in release order, with ratings and where to watch.`),
-      image: parts[0].posterPath, jsonLd: [itemListLd(parts, titleHref), crumbs(['Film series', '/collections'], [name, `/collection/${col.id}`])],
+      image: parts[0].posterPath, jsonLd: [itemListLd(parts.filter((e) => filmPages.has(titleHref(e))), titleHref), crumbs(['Film series', '/collections'], [name, `/collection/${col.id}`])],
       handoff: 'app', body: collectionBody(name, parts),
     }, true, a)
     if (!ok) break
@@ -190,6 +199,12 @@ const entryById = new Map([...site.films, ...site.series].map((e) => [e.id, e]))
     }, true, a)
     if (!ok) break
   }
+}
+
+// ─── The lists, with JSON-LD naming only titles that got a page ───────────────
+{
+  const pages = new Set([...(written.films ?? []), ...(written.series ?? [])])
+  for (const v of hubViews) write('hubs', hubPage(v, (e) => pages.has(titleHref(e))))
 }
 
 // ─── A page whose path is also a folder (/tv and /tv/1399, /genre/action and /genre/action/telugu):

@@ -40,7 +40,10 @@ const genreWords = (genres: string[] = []) => genres.slice(0, 2).map((g) => genr
 export function filmMeta(c: Content): PageMeta {
   const d = dubs(c)
   const original = c.releaseLanguages?.IN?.[0] ?? c.languages?.[0]
-  const parts = ['Cast', 'Where to Watch']
+  // the title promises only sections the page has
+  const parts: string[] = []
+  if (c.cast?.length || c.directors?.length) parts.push('Cast')
+  if (Object.values(c.availability ?? {}).some((o) => o?.length)) parts.push('Where to Watch')
   if (original !== 'hi' && d.includes('hi')) parts.push('Hindi')
   if (c.revenue) parts.push('Box Office')
   const title = titleWith(c.year ? `${c.title} (${c.year})` : c.title, parts)

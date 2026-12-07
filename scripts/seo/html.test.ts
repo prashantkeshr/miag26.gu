@@ -100,3 +100,12 @@ test('legalBody renders every section heading', () => {
   const html = legalBody(p)
   for (const s of p.sections) assert.ok(html.includes(s.heading.replace(/&/g, '&amp;')), s.heading)
 })
+
+test('renderPage keeps $ patterns in titles and JSON-LD literally', () => {
+  const title = "Who the #$&% Is Jackson Pollock? $' $` $$"
+  const html = page({ title, description: title, jsonLd: [{ name: title }] })
+  assert.equal(count(html, /<title>/g), 1)
+  assert.ok(html.includes("<title>Who the #$&amp;% Is Jackson Pollock? $' $` $$</title>"))
+  assert.deepEqual(JSON.parse(ldOf(html)), [{ name: title }])
+  assert.equal(count(html, /<\/head>/g), 1)
+})

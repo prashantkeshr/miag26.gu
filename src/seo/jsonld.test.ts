@@ -17,7 +17,7 @@ test('movieLd describes the film without third-party ratings', () => {
   assert.equal(ld.datePublished, '2022-03-24')
   assert.equal(ld.contentRating, 'UA')
   assert.deepEqual((ld.director as { name: string }[]).map((d) => d.name), ['S.S. Rajamouli'])
-  assert.equal((ld.trailer as { embedUrl: string }).embedUrl, 'https://www.youtube-nocookie.com/embed/NgBoMJy386M')
+  assert.equal(ld.trailer, undefined, 'no upload date known, so no VideoObject')
   assert.ok((ld.sameAs as string[]).includes('https://www.imdb.com/title/tt8178634/'))
 })
 
@@ -53,4 +53,12 @@ test('breadcrumbLd and siteLd', () => {
   const site = siteLd()
   assert.deepEqual(site.map((x) => x['@type']), ['Organization', 'WebSite'])
   assert.match(JSON.stringify(site), /contact@dhurta\.org/)
+})
+
+test('a trailer is described only with its real upload date', () => {
+  const withDate = { ...rrr, trailers: [{ ...rrr.trailers![0], publishedAt: '2021-12-09T05:30:00.000Z' }] } as typeof rrr
+  const t = movieLd(withDate).trailer as { embedUrl: string; uploadDate: string }
+  assert.equal(t.embedUrl, 'https://www.youtube-nocookie.com/embed/NgBoMJy386M')
+  assert.equal(t.uploadDate, '2021-12-09T05:30:00.000Z')
+  assert.equal(seriesLd(breakingBad).trailer, undefined)
 })

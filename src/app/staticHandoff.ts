@@ -31,7 +31,9 @@ export function startApp(render: (el: HTMLElement) => void): void {
   // A page that never says it's ready still gets swapped in, but only if the app actually drew it
   // and nothing failed; otherwise the static page is the better thing to leave on screen.
   window.setTimeout(() => {
-    if (!held && app.querySelector('main')?.childElementCount) releaseStatic()
+    const main = app.querySelector('main')
+    // a loading skeleton is not a page: swapping it in would hide readable content
+    if (!held && main?.childElementCount && !main.querySelector('.skeleton')) releaseStatic()
   }, SAFETY_MS)
 }
 

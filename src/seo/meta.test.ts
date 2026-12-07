@@ -31,3 +31,10 @@ test('series, person, hub and page meta', () => {
   assert.equal(hubMeta({ h1: 'Best Telugu movies', intro: 'The 100 highest-rated Telugu films.' }).title, 'Best Telugu movies | MOVI.GURU')
   assert.equal(pageMeta('Privacy policy', 'How MOVI.GURU handles data.').title, 'Privacy policy | MOVI.GURU')
 })
+
+test('a film title promises only what the page has', () => {
+  const plain = { ...rrr, cast: [], directors: [], availability: {}, revenue: 0, releaseLanguages: {} } as unknown as Content
+  assert.equal(filmMeta(plain).title, 'RRR (2022) | MOVI.GURU')
+  const castOnly = { ...plain, cast: rrr.cast } as Content
+  assert.equal(filmMeta(castOnly).title, 'RRR (2022) – Cast | MOVI.GURU')
+})

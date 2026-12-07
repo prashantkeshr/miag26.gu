@@ -56,6 +56,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # IndexNow sends only URLs the live site didn't list yet, so keep the live sitemaps from before this deploy
+      - name: Save the live sitemaps
+        run: |
+          mkdir -p live-sitemaps
+          curl -fsS https://movi.guru/sitemap.xml -o live-sitemaps/sitemap.xml || true
+          for u in $(grep -o '<loc>[^<]*\.xml</loc>' live-sitemaps/sitemap.xml 2>/dev/null | sed -e 's/<loc>//' -e 's/<\/loc>//'); do
+            curl -fsS "$u" -o "live-sitemaps/$(basename "$u")" || true
+          done
+          ls live-sitemaps
+
+      - name: Upload the live sitemaps
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-sitemaps
+          path: live-sitemaps
+          if-no-files-found: ignore
+
       - name: Build
         run: npm run build
 
@@ -103,8 +120,18 @@ jobs:
           name: github-pages
           path: artifact
 
+      - name: Download the sitemaps that were live before
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: live-sitemaps
+          path: live-sitemaps
+
+      # New URLs only; everything when the data was rebuilt (its pages changed even if their URLs didn't)
       - name: Submit sitemap URLs
+        env:
+          SUBMIT_ALL: ${{ needs.build.outputs.data_changed }}
         run: |
-          mkdir -p site
+          mkdir -p site live-sitemaps
           tar -xf artifact/artifact.tar -C site --wildcards './sitemap*.xml'
-          node scripts/seo/indexnow.ts site
+          node scripts/seo/indexnow.ts site live-sitemaps
