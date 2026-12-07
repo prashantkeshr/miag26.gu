@@ -70,7 +70,7 @@ export const isSeries = (e: SearchIndexEntry) => e.contentType === 'tv_series'
 export const poolOf = (kind: Kind = 'movie') => (kind === 'tv' ? getAllSeries() : kind === 'all' ? getAllTitles() : getAllContent())
 
 /** Where a title's page lives: /movie/MOV-… or /tv/1399 */
-export const titleHref = (e: { id: string }) => (e.id.startsWith('TV-') ? `/tv/${e.id.slice(3)}` : `/movie/${e.id}`)
+export { titleHref } from '@/seo/paths'
 
 /** "2008–2013", "2016–" (still running), "2019" (one season of a limited series) */
 export function yearSpan(e: { year?: number; endYear?: number; mini?: boolean }) {

@@ -55,16 +55,4 @@ export async function hubPaths(): Promise<Set<string>> {
   return new Set(set.byPath.keys())
 }
 
-/** Discover link with the same filter, so readers can go past the top 100 */
-export function browseHref(hub: Hub): string {
-  const f = hub.filter
-  const q = new URLSearchParams()
-  if (f.language) q.set('lang', f.language)
-  if (f.dub) q.set('dub', f.dub)
-  if (f.genre) q.set('genre', f.genre)
-  const decade = f.decade ?? (f.year ? Math.floor(f.year / 10) * 10 : undefined)
-  if (decade) q.set('decade', decade >= 1960 ? `${decade}s` : 'golden')
-  if (f.provider) q.set('on', f.provider)
-  q.set('sort', 'top')
-  return `${f.kind === 'tv' ? '/tv' : '/discover'}?${q}`
-}
+export { browseHref } from '@/seo/hubs'

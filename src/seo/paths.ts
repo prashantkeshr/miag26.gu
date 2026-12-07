@@ -20,3 +20,6 @@ export const yearHubPath = (year: number) => `/year/${year}`
 export const decadeHubPath = (decade: number) => `/decade/${decade}s`
 export const streamingHubPath = (provider: string, market: string, kind: HubKind = 'movie') =>
   `${prefix(kind)}/streaming/${slug(provider)}-${MARKET_SLUG[market] ?? market.toLowerCase()}`
+
+/** /movie/MOV-… or /tv/1396 */
+export const titleHref = (e: { id: string }) => (e.id.startsWith('TV-') ? `/tv/${e.id.slice(3)}` : `/movie/${e.id}`)

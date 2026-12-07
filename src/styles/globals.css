@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./static.css";
 
 /* ── Tokens: "Projection booth" ───────────────────────────────────────── */
 :root {
