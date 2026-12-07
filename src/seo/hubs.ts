@@ -1,0 +1,137 @@
+// Hub pages ("Best Telugu movies", "Best movies on Netflix India"…): which exist, their copy, and their ranked lists.
+// The app and the prerender call the same functions with the same data, so both show the same 100 titles.
+import type { SearchIndexEntry } from '../types/index.ts'
+import { countryName, GENRE_ORDER, genreLabel, languageName } from './text.ts'
+import { meanRating, weightedScore } from './rank.ts'
+import {
+  decadeHubPath, dubbedHubPath, genreHubPath, languageHubPath, streamingHubPath, yearHubPath, type HubKind,
+} from './paths.ts'
+
+export { MARKET_SLUG } from './paths.ts'
+
+export interface HubFilter {
+  kind: HubKind
+  language?: string
+  dub?: string
+  genre?: string
+  year?: number
+  decade?: number
+  provider?: string
+  market?: string
+}
+
+export interface Hub { path: string; h1: string; intro: string; filter: HubFilter; related: string[] }
+
+/** market → kind → provider → title ids ('MOV-…' / 'TV-…') */
+export type StreamingIds = Record<string, { movie: Record<string, string[]>; tv: Record<string, string[]> }>
+
+export const MIN_TITLES = 20
+export const HUB_SIZE = 100
+
+export const HUB_LANGUAGES = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'mr', 'pa', 'gu', 'ko', 'ja', 'zh', 'fr', 'es', 'de', 'it']
+export const DUB_LANGUAGES = ['hi', 'ta', 'te', 'ml', 'kn']
+const INDIAN = ['hi', 'ta', 'te', 'ml', 'kn']
+const GENRE_X_LANGUAGE = ['Action', 'Comedy', 'Drama', 'Thriller', 'Romance', 'Crime', 'Horror', 'Family']
+
+function matches(e: SearchIndexEntry, f: HubFilter, ids?: Set<string>): boolean {
+  if (f.language && e.language !== f.language) return false
+  if (f.dub && (e.language === f.dub || !e.versions?.includes(f.dub))) return false
+  if (f.genre && !e.genres?.includes(f.genre)) return false
+  if (f.year && e.year !== f.year) return false
+  if (f.decade && !((e.year ?? 0) >= f.decade && (e.year ?? 0) <= f.decade + 9)) return false
+  if (f.provider && !ids?.has(e.id)) return false
+  return true
+}
+
+/** Title ids for a streaming hub; undefined for other hubs */
+export function hubIds(hub: Hub, streaming: StreamingIds): Set<string> | undefined {
+  const { provider, market, kind } = hub.filter
+  if (!provider || !market) return undefined
+  return new Set(streaming[market]?.[kind]?.[provider] ?? [])
+}
+
+/** Top 100 by IMDb rating weighted by votes; ties by votes, then id */
+export function hubEntries(hub: Hub, pool: SearchIndexEntry[], ids?: Set<string>): SearchIndexEntry[] {
+  const mean = meanRating(pool)
+  const score = (e: SearchIndexEntry) => weightedScore(e.rating ?? 0, e.popularity ?? 0, mean)
+  return pool.filter((e) => matches(e, hub.filter, ids))
+    .map((e) => ({ e, s: score(e) }))
+    .sort((a, b) => b.s - a.s || (b.e.popularity ?? 0) - (a.e.popularity ?? 0) || (a.e.id < b.e.id ? -1 : a.e.id > b.e.id ? 1 : 0))
+    .slice(0, HUB_SIZE).map((x) => x.e)
+}
+
+interface Draft { path: string; h1: string; subject: string; filter: HubFilter; siblings: () => string[] }
+
+export function buildHubs(input: { films: SearchIndexEntry[]; series: SearchIndexEntry[]; streaming: StreamingIds; currentYear: number }): Hub[] {
+  const { films, series, streaming, currentYear } = input
+  const drafts: Draft[] = []
+  const add = (d: Draft) => drafts.push(d)
+
+  for (const kind of ['movie', 'tv'] as const) {
+    const noun = kind === 'tv' ? 'TV series' : 'movies'
+    const things = kind === 'tv' ? 'TV series' : 'films'
+    for (const l of HUB_LANGUAGES) {
+      add({ path: languageHubPath(l, kind), h1: `Best ${languageName(l)} ${noun}`, subject: `${languageName(l)} ${things}`,
+        filter: { kind, language: l },
+        siblings: () => [...GENRE_X_LANGUAGE.map((g) => genreHubPath(g, kind, l)), ...(kind === 'movie' ? [dubbedHubPath(l)] : []),
+          ...INDIAN.filter((x) => x !== l).map((x) => languageHubPath(x, kind))] })
+    }
+    for (const g of GENRE_ORDER) {
+      const label = genreLabel(g).toLowerCase()
+      add({ path: genreHubPath(g, kind), h1: `Best ${label} ${noun}`, subject: `${label} ${things}`, filter: { kind, genre: g },
+        siblings: () => [...(kind === 'movie' ? INDIAN.map((l) => genreHubPath(g, kind, l)) : []),
+          ...GENRE_ORDER.filter((x) => x !== g).map((x) => genreHubPath(x, kind))] })
+    }
+    for (const [market, byKind] of Object.entries(streaming)) {
+      const providers = Object.keys(byKind[kind] ?? {})
+      for (const p of providers) {
+        add({ path: streamingHubPath(p, market, kind), h1: `Best ${noun} on ${p} ${countryName(market)}`,
+          subject: `${things} streaming on ${p} in ${countryName(market)}`, filter: { kind, provider: p, market },
+          siblings: () => providers.filter((x) => x !== p).map((x) => streamingHubPath(x, market, kind)) })
+      }
+    }
+  }
+  for (const l of DUB_LANGUAGES) {
+    add({ path: dubbedHubPath(l), h1: `Best ${languageName(l)} dubbed movies`, subject: `${languageName(l)} dubbed films`,
+      filter: { kind: 'movie', dub: l },
+      siblings: () => [languageHubPath(l), ...DUB_LANGUAGES.filter((x) => x !== l).map(dubbedHubPath)] })
+  }
+  for (const g of GENRE_X_LANGUAGE) {
+    for (const l of INDIAN) {
+      const label = genreLabel(g).toLowerCase()
+      add({ path: genreHubPath(g, 'movie', l), h1: `Best ${languageName(l)} ${label} movies`, subject: `${languageName(l)} ${label} films`,
+        filter: { kind: 'movie', genre: g, language: l },
+        siblings: () => [languageHubPath(l), genreHubPath(g), ...GENRE_X_LANGUAGE.filter((x) => x !== g).map((x) => genreHubPath(x, 'movie', l))] })
+    }
+  }
+  for (let y = currentYear; y >= 1950; y--) {
+    add({ path: yearHubPath(y), h1: `Best movies of ${y}`, subject: `films of ${y}`, filter: { kind: 'movie', year: y },
+      siblings: () => [yearHubPath(y - 1), yearHubPath(y + 1), decadeHubPath(Math.floor(y / 10) * 10)] })
+  }
+  for (let d = Math.floor(currentYear / 10) * 10; d >= 1930; d -= 10) {
+    add({ path: decadeHubPath(d), h1: `Best movies of the ${d}s`, subject: `films of the ${d}s`, filter: { kind: 'movie', decade: d },
+      siblings: () => [decadeHubPath(d - 10), decadeHubPath(d + 10), ...Array.from({ length: 10 }, (_, i) => yearHubPath(d + i))] })
+  }
+
+  // Keep hubs with enough titles, then write intros and link siblings that survived
+  const kept: { d: Draft; total: number }[] = []
+  const seen = new Set<string>()
+  for (const d of drafts) {
+    if (seen.has(d.path)) continue
+    seen.add(d.path)
+    const pool = d.filter.kind === 'tv' ? series : films
+    const stub: Hub = { path: d.path, h1: d.h1, intro: '', filter: d.filter, related: [] }
+    const ids = hubIds(stub, streaming)
+    const total = pool.reduce((n, e) => n + (matches(e, d.filter, ids) ? 1 : 0), 0)
+    if (total >= MIN_TITLES) kept.push({ d, total })
+  }
+  const exists = new Set(kept.map((k) => k.d.path))
+  return kept.map(({ d, total }) => {
+    const n = Math.min(total, HUB_SIZE)
+    return {
+      path: d.path, h1: d.h1, filter: d.filter,
+      intro: `The ${n} highest-rated ${d.subject} on MOVI.GURU, ranked by IMDb rating weighted by the number of votes, out of ${total.toLocaleString('en-US')}.`,
+      related: [...new Set(d.siblings())].filter((p) => p !== d.path && exists.has(p)).slice(0, 8),
+    }
+  })
+}
