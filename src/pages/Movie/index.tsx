@@ -14,6 +14,7 @@ import { Poster } from '@/components/ui/Poster'
 import { TrailerModal } from '@/components/ui/Modal'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { useActiveSection } from '@/hooks/useActiveSection'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 import { hubPaths } from '@/services/hubs'
@@ -100,6 +101,7 @@ export function MoviePage() {
     jsonLd: film ? [movieLd(film), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'Movies', url: '/discover' }, { name: film.title, url: `/movie/${film.id}` }])] : null,
   })
 
+  useReleaseStatic(state === 'ready' && film?.id === id, state === 'missing')
   if (state === 'loading' || (state === 'ready' && film?.id !== id)) {
     return (
       <main className="min-h-screen">

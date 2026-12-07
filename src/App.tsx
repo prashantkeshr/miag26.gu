@@ -6,6 +6,8 @@ import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
 import { loadSearchPart, loadMarkets, loadSeriesIndex, loadStreaming } from '@/services/dataLoader'
 import { setMarket, setStreamingHere } from '@/services/regional'
+import { showingStatic, staticMode } from '@/app/staticHandoff'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { initSearchEngine, extendSearchEngine, addSeries, markCatalogComplete } from '@/services/searchEngine'
 import { useThemeSync, usePreferences } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
@@ -47,13 +49,15 @@ function NotFoundPage() {
 
 function ScrollToTop() {
   const { pathname } = useLocation()
-  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [pathname])
+  // Never move a reader who is still scrolling the prerendered page
+  useEffect(() => { if (!showingStatic()) window.scrollTo({ top: 0, behavior: 'instant' }) }, [pathname])
   return null
 }
 
 function AppShell() {
   const [markets, setMarkets] = useState<Market[]>([])
   const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
   useThemeSync()
   const { prefs } = usePreferences()
 
@@ -74,9 +78,12 @@ function AppShell() {
           // Series after the films, so they never delay the first page
           .finally(() => loadSeriesIndex().then(addSeries).catch((e) => console.error('Failed to load series:', e)).finally(markCatalogComplete))
       })
-      .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]); markCatalogComplete() })
+      .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]); markCatalogComplete(); setFailed(true) })
       .finally(() => setReady(true))
   }, [])
+
+  // Pages that aren't film/series/person/list/policy pages are released by the shell once the index is in
+  useReleaseStatic(ready && staticMode() === 'app', failed)
 
   if (!ready) {
     return (

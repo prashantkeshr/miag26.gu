@@ -13,6 +13,7 @@ import { WhereToWatch, MARKET_NAME } from '@/components/content/WhereToWatch'
 import { useActiveSection } from '@/hooks/useActiveSection'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 import { languagesAnswer, seriesLead, seriesSections } from '@/seo/facts'
 import { seriesMeta } from '@/seo/meta'
@@ -214,6 +215,7 @@ export function SeriesPage() {
     jsonLd: show ? [seriesLd(show), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'TV series', url: '/tv' }, { name: show.title, url: `/tv/${show.id}` }])] : null,
   })
 
+  useReleaseStatic(state === 'ready' && show?.id === id, state === 'missing')
   if (state === 'loading' || (state === 'ready' && show?.id !== id)) {
     return (
       <main className="min-h-screen">

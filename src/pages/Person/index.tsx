@@ -9,6 +9,7 @@ import { PosterCard } from '@/components/content/PosterCard'
 import { Avatar } from '@/components/ui/Avatar'
 import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 import { personLead } from '@/seo/facts'
 import { personMeta } from '@/seo/meta'
@@ -134,6 +135,7 @@ export function PersonPage() {
     jsonLd: person ? [personLd(person), breadcrumbLd([{ name: 'Home', url: '/' }, { name: person.name, url: `/person/${person.id}` }])] : null,
   })
 
+  useReleaseStatic(state === 'ready', state === 'missing')
   if (state === 'loading') {
     return (
       <main className="pt-[calc(var(--header-h)+40px)] shell min-h-screen flex gap-8 items-end">

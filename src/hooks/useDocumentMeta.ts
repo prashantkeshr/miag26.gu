@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { showingStatic } from '@/app/staticHandoff'
 
 export interface DocumentMetaOptions {
   title: string
@@ -38,6 +39,9 @@ export function useDocumentMeta({
   // serialised once so a fresh object each render doesn't re-run the effect
   const ld = jsonLd && (!Array.isArray(jsonLd) || jsonLd.length) ? JSON.stringify(jsonLd) : ''
   useEffect(() => {
+    // The prerendered page's head was built from the same facts; leave it alone while that page is
+    // on screen, so a hidden app that fails to load never retitles or noindexes a good page
+    if (showingStatic()) return
     const fullTitle = title.includes(SITE_NAME) ? title : `${title} — ${SITE_NAME}`
     document.title = fullTitle
 

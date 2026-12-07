@@ -4,6 +4,7 @@ import { findHub, browseHref, type HubView } from '@/services/hubs'
 import { titleHref } from '@/services/catalog'
 import { PosterCard, PosterCardSkeleton } from '@/components/content/PosterCard'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { hubMeta } from '@/seo/meta'
 import { breadcrumbLd, itemListLd } from '@/seo/jsonld'
 
@@ -25,6 +26,7 @@ export function HubPage() {
     ? { ...hubMeta(hub), jsonLd: [itemListLd(ready.entries, titleHref), breadcrumbLd([{ name: 'Home', url: '/' }, { name: hub.h1, url: hub.path }])] }
     : { title: view === 'missing' ? 'List not found' : 'Loading', noindex: view === 'missing' })
 
+  useReleaseStatic(!!ready, view === 'missing')
   if (view === 'missing') {
     return (
       <main className="pt-40 pb-20 min-h-screen shell text-center">

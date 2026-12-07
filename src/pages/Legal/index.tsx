@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { LEGAL_PAGES, legalPage } from '@/seo/legal'
 import { pageMeta } from '@/seo/meta'
 import { breadcrumbLd } from '@/seo/jsonld'
@@ -17,6 +18,7 @@ export function LegalPage() {
     jsonLd: breadcrumbLd([{ name: 'Home', url: '/' }, { name: page.title, url: page.path }]),
   })
 
+  useReleaseStatic(!!page)
   return (
     <main className="shell pt-28 pb-16 page-enter">
       <div className="grid gap-12 lg:grid-cols-[1fr_15rem]">
