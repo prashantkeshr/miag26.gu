@@ -21,6 +21,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      data_changed: ${{ steps.data_date.outputs.changed }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -36,6 +38,15 @@ jobs:
       - name: Keep git metadata out of the site
         run: rm -rf public/data/.git
 
+      # The daily run only pings search engines when the data was rebuilt since the live site
+      - name: Compare the data build date with the live site
+        id: data_date
+        run: |
+          new=$(node -p "require('./public/data/manifest.json').generatedAt")
+          live=$(curl -fsS https://movi.guru/data/manifest.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).generatedAt" || echo none)
+          echo "data: $new, live: $live"
+          if [ "$new" != "$live" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -47,6 +58,13 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # GitHub Pages refuses sites over 1 GB; the prerender keeps to 960 MB, this double-checks real bytes
+      - name: Check the site size
+        run: |
+          size=$(du -sb dist | cut -f1)
+          echo "dist: $size bytes"
+          test "$size" -le 960000000
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -63,3 +81,30 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # Tell IndexNow engines (Bing, Yandex, Seznam, Naver) about the pages; never fails the deploy
+  indexnow:
+    needs: [build, deploy]
+    if: github.event_name != 'schedule' || needs.build.outputs.data_changed == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Download the deployed site
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          path: artifact
+
+      - name: Submit sitemap URLs
+        run: |
+          mkdir -p site
+          tar -xf artifact/artifact.tar -C site --wildcards './sitemap*.xml'
+          node scripts/seo/indexnow.ts site
