@@ -6,7 +6,7 @@ import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
 import { loadSearchPart, loadMarkets, loadSeriesIndex, loadStreaming } from '@/services/dataLoader'
 import { setMarket, setStreamingHere } from '@/services/regional'
-import { initSearchEngine, extendSearchEngine, addSeries } from '@/services/searchEngine'
+import { initSearchEngine, extendSearchEngine, addSeries, markCatalogComplete } from '@/services/searchEngine'
 import { useThemeSync, usePreferences } from '@/hooks/usePreferences'
 import type { Market } from '@/types'
 
@@ -21,6 +21,7 @@ const CollectionPage = lazy(() => import('@/pages/Collection').then((m) => ({ de
 const CollectionsPage = lazy(() => import('@/pages/Collection').then((m) => ({ default: m.CollectionsPage })))
 const DevelopersPage = lazy(() => import('@/pages/Developers').then((m) => ({ default: m.DevelopersPage })))
 const LegalPage = lazy(() => import('@/pages/Legal').then((m) => ({ default: m.LegalPage })))
+const HubPage = lazy(() => import('@/pages/Hub').then((m) => ({ default: m.HubPage })))
 
 function PageLoader() {
   return (
@@ -71,9 +72,9 @@ function AppShell() {
         setMarkets(mks)
         loadSearchPart('rest').then(extendSearchEngine).catch((e) => console.error('Failed to load the full catalogue:', e))
           // Series after the films, so they never delay the first page
-          .finally(() => loadSeriesIndex().then(addSeries).catch((e) => console.error('Failed to load series:', e)))
+          .finally(() => loadSeriesIndex().then(addSeries).catch((e) => console.error('Failed to load series:', e)).finally(markCatalogComplete))
       })
-      .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]) })
+      .catch((e) => { console.error('Failed to load the catalogue:', e); initSearchEngine([]); markCatalogComplete() })
       .finally(() => setReady(true))
   }, [])
 
@@ -112,6 +113,20 @@ function AppShell() {
             <Route path="/collection/:id" element={<CollectionPage />} />
             <Route path="/collections" element={<CollectionsPage />} />
             <Route path="/developers" element={<DevelopersPage />} />
+            <Route path="/language/:slug" element={<HubPage />} />
+            <Route path="/genre/:slug" element={<HubPage />} />
+            <Route path="/genre/:slug/:lang" element={<HubPage />} />
+            <Route path="/year/:y" element={<HubPage />} />
+            <Route path="/decade/:d" element={<HubPage />} />
+            <Route path="/streaming/:slug" element={<HubPage />} />
+            <Route path="/tv/language/:slug" element={<HubPage />} />
+            <Route path="/tv/genre/:slug" element={<HubPage />} />
+            <Route path="/tv/streaming/:slug" element={<HubPage />} />
+            <Route path="/hindi-dubbed" element={<HubPage />} />
+            <Route path="/tamil-dubbed" element={<HubPage />} />
+            <Route path="/telugu-dubbed" element={<HubPage />} />
+            <Route path="/malayalam-dubbed" element={<HubPage />} />
+            <Route path="/kannada-dubbed" element={<HubPage />} />
             <Route path="/privacy" element={<LegalPage />} />
             <Route path="/terms" element={<LegalPage />} />
             <Route path="/about" element={<LegalPage />} />

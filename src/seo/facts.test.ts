@@ -70,3 +70,10 @@ test('hubLinks only links hubs that exist', () => {
   assert.equal(hubLinks(rrr, hubs)[0].label, 'Best Telugu movies')
   assert.deepEqual(hubLinks(bare, hubs), [])
 })
+
+test('hubLinks puts the genre-in-language list right after the language list', () => {
+  const hubs = new Set(['/language/telugu', '/genre/action/telugu', '/genre/action'])
+  const links = hubLinks(rrr, hubs)
+  assert.deepEqual(links.map((l) => l.href), ['/language/telugu', '/genre/action/telugu', '/genre/action'])
+  assert.equal(links[1].label, 'Best Telugu action movies')
+})

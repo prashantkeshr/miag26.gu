@@ -99,6 +99,11 @@ export function addSeries(entries: SearchIndexEntry[]) {
   bump()
 }
 
+let markComplete: () => void = () => {}
+/** Resolves once films (both parts) and series are in the index, or failed to load */
+export const catalogComplete = new Promise<void>((resolve) => { markComplete = resolve })
+export const markCatalogComplete = () => markComplete()
+
 export const getIndexVersion = () => version
 export function subscribeIndex(fn: () => void) {
   listeners.add(fn)

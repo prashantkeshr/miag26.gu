@@ -13,6 +13,7 @@ import type {
   Season,
   PersonSeriesRecord,
 } from '@/types'
+import { filmRows, seriesRows, streamingIds, type CompactIndex, type CompactSeriesIndex } from '@/seo/rows'
 
 const BASE = '/data'
 const cache = new Map<string, Promise<unknown>>()
@@ -34,68 +35,18 @@ export async function loadManifest(): Promise<DataManifest> {
   return fetchJSON<DataManifest>(`${BASE}/manifest.json`)
 }
 
-interface CompactIndex {
-  v: number
-  posterPrefix: string
-  genres: string[]
-  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language, countries "US GB", India versions "hi ta"] */
-  rows: [number, string, number, string, number, number, number, string?, string?, string?][]
-}
-
-const normalizeTitle = (t: string) =>
-  t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
-
 /** Load one part of the search index ('core' = 8,000 most-voted films, 'rest' = the other 42,000). */
 export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactIndex>(`${BASE}/search/${part}.json`)
   cache.delete(`${BASE}/search/${part}.json`)
-  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language, countries, versions]) => ({
-    id: `MOV-${String(num).padStart(8, '0')}`,
-    type: 'content',
-    contentType: 'movie',
-    title,
-    normalizedTitle: normalizeTitle(title),
-    year: year || undefined,
-    posterPath: poster ? (poster.startsWith('http') ? poster : data.posterPrefix + poster) : undefined,
-    genres: data.genres.filter((_, i) => gmask & (1 << i)),
-    rating: rating || undefined,
-    popularity: votes,
-    language: language || undefined,
-    countries: countries ? countries.split(' ') : undefined,
-    versions: versions ? versions.split(' ') : undefined,
-  }))
-}
-
-interface CompactSeriesIndex {
-  posterPrefix: string
-  genres: string[]
-  /** [tmdbId, title, startYear, poster, genreMask, rating, votes, language, countries, endYear, seasons, mini, originalTitle, India versions] */
-  rows: [number, string, number, string, number, number, number, string, string, number, number, number, string, string?][]
+  return filmRows(data)
 }
 
 /** The ~10,000 most-voted TV series, as search entries with ids like TV-1399. */
 export async function loadSeriesIndex(): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactSeriesIndex>(`${BASE}/search/tv.json`)
   cache.delete(`${BASE}/search/tv.json`)
-  return data.rows.map(([tid, title, year, poster, gmask, rating, votes, language, countries, endYear, seasons, mini, aka, versions]) => ({
-    id: `TV-${tid}`,
-    type: 'content',
-    contentType: 'tv_series',
-    title,
-    normalizedTitle: normalizeTitle(title),
-    year: year || undefined,
-    endYear: endYear || undefined,
-    seasons: seasons || undefined,
-    mini: mini === 1,
-    posterPath: poster ? data.posterPrefix + poster : undefined,
-    genres: data.genres.filter((_, i) => gmask & (1 << i)),
-    rating: rating || undefined,
-    popularity: votes,
-    language: language || undefined,
-    countries: countries ? countries.split(' ') : undefined,
-    aka: aka || undefined,
-    versions: versions ? versions.split(' ') : undefined,
-  }))
+  return seriesRows(data)
 }
 
 const seriesNum = (id: string) => id.replace(/^TV-/, '')
@@ -135,10 +86,6 @@ export async function loadPeopleIndex(): Promise<PersonHit[]> {
   return data.rows.map(([id, name, photo, films, knownFor]) => ({ id, name, photo: photo || undefined, films, knownFor }))
 }
 
-/** A cheaper ad-supported plan is the same service: "Netflix Standard with Ads" → "Netflix". A free
- *  service ("Amazon Prime Video Free with Ads") is a different one and keeps its name. */
-const serviceName = (p: string) => (/ Free with Ads$/i.test(p) ? p : p.replace(/( Standard)? with Ads$/i, ''))
-
 /** Provider → film (or series) ids streaming (subscription, free or with ads) in one country, biggest first. */
 export async function loadStreaming(market: string, kind: 'movie' | 'tv' | 'all' = 'movie'): Promise<Record<string, string[]>> {
   if (kind === 'all') {
@@ -150,14 +97,7 @@ export async function loadStreaming(market: string, kind: 'movie' | 'tv' | 'all'
   const tv = kind === 'tv'
   try {
     const data = await fetchJSON<{ providers: Record<string, number[]> }>(`${BASE}/search/${tv ? 'tv-' : ''}streaming-${market}.json`)
-    const merged = new Map<string, Set<number>>()
-    for (const [p, ids] of Object.entries(data.providers)) {
-      const name = serviceName(p)
-      const set = merged.get(name) ?? merged.set(name, new Set()).get(name)!
-      ids.forEach((n) => set.add(n))
-    }
-    return Object.fromEntries([...merged].sort((a, b) => b[1].size - a[1].size)
-      .map(([p, ids]) => [p, [...ids].map((n) => (tv ? `TV-${n}` : `MOV-${String(n).padStart(8, '0')}`))]))
+    return streamingIds(data.providers, tv)
   } catch {
     return {}
   }

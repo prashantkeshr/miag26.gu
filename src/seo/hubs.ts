@@ -62,6 +62,32 @@ export function hubEntries(hub: Hub, pool: SearchIndexEntry[], ids?: Set<string>
 
 interface Draft { path: string; h1: string; subject: string; filter: HubFilter; siblings: () => string[] }
 
+/** Titles per hub path in one pass over each pool (same rules as `matches`, keyed by the hub's path) */
+function countTitles(films: SearchIndexEntry[], series: SearchIndexEntry[], streaming: StreamingIds): Map<string, number> {
+  const counts = new Map<string, number>()
+  const bump = (path: string) => counts.set(path, (counts.get(path) ?? 0) + 1)
+  for (const kind of ['movie', 'tv'] as const) {
+    const pool = kind === 'tv' ? series : films
+    for (const e of pool) {
+      if (e.language) bump(languageHubPath(e.language, kind))
+      for (const g of new Set(e.genres ?? [])) bump(genreHubPath(g, kind))
+      if (kind !== 'movie') continue
+      for (const v of new Set(e.versions ?? [])) if (v !== e.language) bump(dubbedHubPath(v))
+      if (e.language && INDIAN.includes(e.language)) {
+        for (const g of new Set(e.genres ?? [])) if (GENRE_X_LANGUAGE.includes(g)) bump(genreHubPath(g, 'movie', e.language))
+      }
+      if (e.year) { bump(yearHubPath(e.year)); bump(decadeHubPath(Math.floor(e.year / 10) * 10)) }
+    }
+    const ids = new Set(pool.map((e) => e.id))
+    for (const [market, byKind] of Object.entries(streaming)) {
+      for (const [p, list] of Object.entries(byKind[kind] ?? {})) {
+        counts.set(streamingHubPath(p, market, kind), new Set(list.filter((id) => ids.has(id))).size)
+      }
+    }
+  }
+  return counts
+}
+
 export function buildHubs(input: { films: SearchIndexEntry[]; series: SearchIndexEntry[]; streaming: StreamingIds; currentYear: number }): Hub[] {
   const { films, series, streaming, currentYear } = input
   const drafts: Draft[] = []
@@ -114,15 +140,13 @@ export function buildHubs(input: { films: SearchIndexEntry[]; series: SearchInde
   }
 
   // Keep hubs with enough titles, then write intros and link siblings that survived
+  const counts = countTitles(films, series, streaming)
   const kept: { d: Draft; total: number }[] = []
   const seen = new Set<string>()
   for (const d of drafts) {
     if (seen.has(d.path)) continue
     seen.add(d.path)
-    const pool = d.filter.kind === 'tv' ? series : films
-    const stub: Hub = { path: d.path, h1: d.h1, intro: '', filter: d.filter, related: [] }
-    const ids = hubIds(stub, streaming)
-    const total = pool.reduce((n, e) => n + (matches(e, d.filter, ids) ? 1 : 0), 0)
+    const total = counts.get(d.path) ?? 0
     if (total >= MIN_TITLES) kept.push({ d, total })
   }
   const exists = new Set(kept.map((k) => k.d.path))

@@ -10,6 +10,9 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Poster } from '@/components/ui/Poster'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
+import { personLead } from '@/seo/facts'
+import { personMeta } from '@/seo/meta'
+import { breadcrumbLd, personLd } from '@/seo/jsonld'
 
 /** Film roles, plus 'tv' for every series credit (cast or crew) */
 type Role = PersonRole['role'] | 'tv'
@@ -122,11 +125,13 @@ export function PersonPage() {
   const died = bio?.deathday ? formatDate(bio.deathday) : null
   const longBio = (bio?.bio?.length ?? 0) > 520
 
+  const meta = person ? personMeta(person, knownFor) : null
   useDocumentMeta({
-    title: person?.name ?? 'Person',
-    description: person && top
-      ? `${person.name}: ${[films && `${films} films`, series && `${series} series`].filter(Boolean).join(' and ')} on MOVI.GURU, including ${top.title} (${top.year}).`
-      : undefined,
+    title: meta?.title ?? (state === 'missing' ? 'Person not found' : 'Loading'),
+    noindex: state === 'missing',
+    description: meta?.description,
+    type: 'article',
+    jsonLd: person ? [personLd(person), breadcrumbLd([{ name: 'Home', url: '/' }, { name: person.name, url: `/person/${person.id}` }])] : null,
   })
 
   if (state === 'loading') {
@@ -166,6 +171,7 @@ export function PersonPage() {
           )}
           <div className="min-w-0 swap-enter" style={{ animationDelay: '80ms' }}>
             <h1 className="font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,5.6rem)] [text-wrap:balance]">{person.name}</h1>
+            {knownFor.length > 0 && <p className="mt-3 max-w-[62ch] text-[15.5px] leading-relaxed">{personLead(person, knownFor)}</p>}
             <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-[var(--dust)]">
               {professions.map((p) => <span key={p}>{p}</span>)}
               {born ? <span className="tabular">Born {born}{bio?.birthplace ? ` in ${bio.birthplace}` : ''}</span>

@@ -5,7 +5,10 @@ export interface DocumentMetaOptions {
   description?: string
   image?: string
   type?: 'website' | 'article' | 'video.movie' | 'video.tv_show'
-  jsonLd?: Record<string, unknown> | null
+  /** One object, or several (a page's main entity plus its breadcrumb) */
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[] | null
+  /** Ask crawlers not to index this view (search results, empty states) */
+  noindex?: boolean
 }
 
 const SITE_NAME = 'MOVI.GURU'
@@ -30,7 +33,10 @@ export function useDocumentMeta({
   image,
   type = 'website',
   jsonLd,
+  noindex = false,
 }: DocumentMetaOptions) {
+  // serialised once so a fresh object each render doesn't re-run the effect
+  const ld = jsonLd && (!Array.isArray(jsonLd) || jsonLd.length) ? JSON.stringify(jsonLd) : ''
   useEffect(() => {
     const fullTitle = title.includes(SITE_NAME) ? title : `${title} — ${SITE_NAME}`
     document.title = fullTitle
@@ -53,14 +59,16 @@ export function useDocumentMeta({
     const ldId = 'movi-ld-json'
     let ldScript = document.getElementById(ldId) as HTMLScriptElement | null
 
-    if (jsonLd) {
+    upsertMeta('meta[name="robots"]', 'name', 'robots', noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large')
+
+    if (ld) {
       if (!ldScript) {
         ldScript = document.createElement('script')
         ldScript.id = ldId
         ldScript.type = 'application/ld+json'
         document.head.appendChild(ldScript)
       }
-      ldScript.textContent = JSON.stringify(jsonLd)
+      ldScript.textContent = ld
     } else {
       ldScript?.remove()
     }
@@ -68,5 +76,5 @@ export function useDocumentMeta({
     return () => {
       document.getElementById(ldId)?.remove()
     }
-  }, [title, description, image, type, jsonLd])
+  }, [title, description, image, type, ld, noindex])
 }

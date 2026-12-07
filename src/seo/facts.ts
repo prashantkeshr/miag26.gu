@@ -140,6 +140,8 @@ export function hubLinks(c: Content, hubPaths: Set<string>): { href: string; lab
   const out: { href: string; label: string }[] = []
   const add = (href: string, label: string) => { if (hubPaths.has(href) && !out.some((l) => l.href === href)) out.push({ href, label }) }
   if (c.languages?.[0]) add(languageHubPath(c.languages[0]), `Best ${languageName(c.languages[0])} movies`)
+  const lang = c.languages?.[0]
+  if (lang) for (const g of c.genres ?? []) add(genreHubPath(g, 'movie', lang), `Best ${languageName(lang)} ${genreLabel(g).toLowerCase()} movies`)
   for (const g of c.genres ?? []) add(genreHubPath(g), `Best ${genreLabel(g).toLowerCase()} movies`)
   if (c.year) add(yearHubPath(c.year), `Best movies of ${c.year}`)
   for (const o of c.availability?.IN ?? []) if (STREAM_TYPES.has(o.t)) add(streamingHubPath(o.p, 'IN'), `Best movies on ${o.p} India`)

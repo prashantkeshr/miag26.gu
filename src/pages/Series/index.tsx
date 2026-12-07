@@ -14,6 +14,9 @@ import { useActiveSection } from '@/hooks/useActiveSection'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
+import { languagesAnswer, seriesLead, seriesSections } from '@/seo/facts'
+import { seriesMeta } from '@/seo/meta'
+import { breadcrumbLd, seriesLd } from '@/seo/jsonld'
 
 const ALL_SECTIONS = [
   { id: 'story', label: 'Storyline' },
@@ -201,18 +204,14 @@ export function SeriesPage() {
   const trailerKey = show?.trailers[0]
   const imdbUrl = show ? `https://www.imdb.com/title/${show.imdbId}/` : undefined
 
+  const meta = show ? seriesMeta(show) : null
   useDocumentMeta({
-    title: show ? `${show.title} (TV series ${yearsLabel(show)})` : 'Loading',
-    description: show?.overview,
+    title: meta?.title ?? (state === 'missing' ? 'Series not found' : 'Loading'),
+    noindex: state === 'missing',
+    description: meta?.description,
     image: show?.posterPath ?? undefined,
     type: 'video.tv_show',
-    jsonLd: show ? {
-      '@context': 'https://schema.org', '@type': 'TVSeries', name: show.title, description: show.overview,
-      startDate: show.firstAirDate, image: show.posterPath, genre: show.genres,
-      numberOfSeasons: show.seasonCount, numberOfEpisodes: show.episodeCount,
-      ...(show.rating && { aggregateRating: { '@type': 'AggregateRating', ratingValue: show.rating, bestRating: 10, ratingCount: show.votes } }),
-      ...(show.crew.some((c) => c.job === 'Creator') && { creator: show.crew.filter((c) => c.job === 'Creator').map((c) => ({ '@type': 'Person', name: c.name })) }),
-    } : null,
+    jsonLd: show ? [seriesLd(show), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'TV series', url: '/tv' }, { name: show.title, url: `/tv/${show.id}` }])] : null,
   })
 
   if (state === 'loading' || (state === 'ready' && show?.id !== id)) {
@@ -244,6 +243,9 @@ export function SeriesPage() {
   const cert = show.certification[prefs.market] ?? show.certification.US
   const next = show.nextEpisode
   const indiaVersions = show.releaseLanguages?.IN
+  const questions = seriesSections(show, prefs.market)
+  const ask = (sid: string, fallback: string) => questions.find((q) => q.id === sid)?.heading ?? fallback
+  const languages = languagesAnswer(show)
 
   return (
     <main className="page-enter">
@@ -265,6 +267,7 @@ export function SeriesPage() {
             <p className="text-[14px] font-semibold text-[var(--tungsten)]">{statusLabel(show) || 'TV series'}</p>
             <h1 className="mt-1 font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,6rem)] [text-wrap:balance]">{show.title}</h1>
             {show.originalTitle && <p className="mt-2 text-white/60">Original title: {show.originalTitle}</p>}
+            <p className="mt-4 max-w-[62ch] text-[15.5px] leading-relaxed text-white/85">{seriesLead(show)}</p>
             <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-white/80">
               <span className="tabular">{yearsLabel(show)}</span>
               {show.seasonCount ? <span>{show.seasonCount} {show.seasonCount === 1 ? 'season' : 'seasons'}</span> : null}
@@ -348,7 +351,7 @@ export function SeriesPage() {
           </section>
 
           <section id="episodes" className="pt-14">
-            <h2 className="section-title mb-5">Episodes</h2>
+            <h2 className="section-title mb-5">{ask('seasons', 'Episodes')}</h2>
             {seasons === null ? (
               <div className="space-y-3"><div className="skeleton h-9 w-2/3" /><div className="skeleton h-28" /><div className="skeleton h-28" /></div>
             ) : seasons.length === 0 ? (
@@ -385,7 +388,7 @@ export function SeriesPage() {
           </section>
 
           <section id="cast" className="pt-14">
-            <h2 className="section-title mb-6">Cast & crew</h2>
+            <h2 className="section-title mb-6">{ask('cast', 'Cast & crew')}</h2>
             {show.cast.length > 0 && (
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 {shownCast.map((m, i) => (
@@ -413,15 +416,18 @@ export function SeriesPage() {
           </section>
 
           <section id="watch" className="pt-14">
-            <h2 className="section-title mb-5">Where to watch</h2>
+            <h2 className="section-title mb-5">{ask('watch', 'Where to watch')}</h2>
             {indiaVersions && indiaVersions.length > 1 && (
-              <p className="mb-4 text-[14.5px]">
-                <span className="text-[var(--dust)]">Released in India in </span>
+              <div className="mb-6">
+                <h3 className="font-display font-bold text-[20px] mb-2">{ask('languages', 'Languages')}</h3>
+                {languages && <p className="mb-3 text-[15.5px] max-w-[68ch]">{languages}</p>}
+              <p className="text-[14.5px]">
                 {indiaVersions.map((l, i) => (
                   <Link key={l} to={`/tv?dub=${l}`} className="chip !h-7 !text-[12.5px] mr-1.5 mb-1.5 align-middle">{languageName(l)}{i === 0 ? ' (original)' : ''}</Link>
                 ))}
                 <span className="block mt-1 text-[12.5px] text-[var(--dim)]">Language versions vary by service; check the audio options on the provider.</span>
               </p>
+              </div>
             )}
             <WhereToWatch title={show.title} availability={show.availability} />
           </section>

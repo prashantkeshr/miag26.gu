@@ -50,3 +50,12 @@ test('hubEntries ranks by weighted score, at most 100, the same on every call', 
   const hs = hubs.find((h) => h.path === '/streaming/disney-plus-hotstar-india')!
   assert.equal(hubEntries(hs, films, hubIds(hs, streaming)).length, 30)
 })
+
+test('every intro states the true number of matching titles', () => {
+  for (const h of hubs) {
+    const all = hubEntries({ ...h }, films, hubIds(h, streaming))
+    const total = Number(h.intro.match(/out of ([\d,]+)/)![1].replace(/,/g, ''))
+    assert.ok(total >= 20, h.path)
+    assert.equal(Math.min(total, 100), all.length, h.path)
+  }
+})

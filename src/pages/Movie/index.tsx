@@ -16,11 +16,16 @@ import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useActiveSection } from '@/hooks/useActiveSection'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
+import { hubPaths } from '@/services/hubs'
+import { filmLead, filmSections, hubLinks, languagesAnswer, moneyAnswer, releaseAnswer } from '@/seo/facts'
+import { filmMeta } from '@/seo/meta'
+import { breadcrumbLd, movieLd } from '@/seo/jsonld'
 
 const ALL_SECTIONS = [
   { id: 'story', label: 'Storyline' },
   { id: 'cast', label: 'Cast & crew' },
   { id: 'watch', label: 'Where to watch' },
+  { id: 'languages', label: 'Languages' },
   { id: 'series', label: 'Series' },
   { id: 'details', label: 'Details' },
   { id: 'more', label: 'More like this' },
@@ -60,7 +65,11 @@ export function MoviePage() {
   const series = film?.collection ? collections.find((c) => c.id === film.collection!.id) : undefined
   const v = useCatalogVersion()
   const seriesFilms = useMemo(() => (series ? byIds(series.parts) : []), [series, v])
-  const sections = useMemo(() => ALL_SECTIONS.filter((s) => s.id !== 'series' || seriesFilms.length), [seriesFilms.length])
+  const questions = useMemo(() => (film ? filmSections(film, prefs.market) : []), [film, prefs.market])
+  const hasLanguages = questions.some((q) => q.id === 'languages')
+  const sections = useMemo(() => ALL_SECTIONS.filter((s) => (s.id !== 'series' || seriesFilms.length) && (s.id !== 'languages' || hasLanguages)), [seriesFilms.length, hasLanguages])
+  const [hubs, setHubs] = useState<Set<string> | null>(null)
+  useEffect(() => { let alive = true; hubPaths().then((h) => { if (alive) setHubs(h) }).catch(() => {}); return () => { alive = false } }, [])
   const sectionIds = useMemo(() => sections.map((s) => s.id), [sections])
   const active = useActiveSection(sectionIds, film)
 
@@ -81,17 +90,14 @@ export function MoviePage() {
   const imdbUrl = film?.externalIds?.find((e) => e.source === 'imdb')?.url
   const trailerKey = film?.trailers?.find((t) => t.site === 'youtube')?.key
 
+  const meta = film ? filmMeta(film) : null
   useDocumentMeta({
-    title: film ? `${film.title} (${film.year})` : 'Loading',
-    description: film?.overview,
+    title: meta?.title ?? (state === 'missing' ? 'Film not found' : 'Loading'),
+    noindex: state === 'missing',
+    description: meta?.description,
     image: film?.posterPath,
     type: 'video.movie',
-    jsonLd: film ? {
-      '@context': 'https://schema.org', '@type': 'Movie', name: film.title, description: film.overview,
-      datePublished: String(film.year), image: film.posterPath, genre: film.genres,
-      ...(imdb && { aggregateRating: { '@type': 'AggregateRating', ratingValue: imdb.value, bestRating: 10, ratingCount: imdb.count } }),
-      ...(film.directors?.length && { director: film.directors.map((name) => ({ '@type': 'Person', name })) }),
-    } : null,
+    jsonLd: film ? [movieLd(film), breadcrumbLd([{ name: 'Home', url: '/' }, { name: 'Movies', url: '/discover' }, { name: film.title, url: `/movie/${film.id}` }])] : null,
   })
 
   if (state === 'loading' || (state === 'ready' && film?.id !== id)) {
@@ -130,6 +136,12 @@ export function MoviePage() {
   const multiple = film.budget && film.revenue ? film.revenue / film.budget : 0
   // Language versions released in India: original first, then dubs
   const indiaVersions = film.releaseLanguages?.IN
+  /** The question a section answers ("Is RRR available in Hindi?"), or a plain fallback */
+  const ask = (sid: string, fallback: string) => questions.find((q) => q.id === sid)?.heading ?? fallback
+  const languages = languagesAnswer(film)
+  const money = moneyAnswer(film)
+  const release = releaseAnswer(film, prefs.market)
+  const lists = hubs ? hubLinks(film, hubs) : []
   const versionsText = indiaVersions?.map((l, i) => (i === 0 ? `${languageName(l)} (original)` : languageName(l))).join(', ')
 
   return (
@@ -151,6 +163,7 @@ export function MoviePage() {
           <div className="flex-1 min-w-0 swap-enter" style={{ animationDelay: '80ms' }}>
             <h1 className="font-display font-black uppercase leading-[0.88] text-[clamp(2.8rem,7vw,6rem)] [text-wrap:balance]">{film.title}</h1>
             {film.originalTitle && film.originalTitle !== film.title && <p className="mt-2 text-white/60">Original title: {film.originalTitle}</p>}
+            <p className="mt-4 max-w-[62ch] text-[15.5px] leading-relaxed text-white/85">{filmLead(film)}</p>
             <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-white/80">
               <span className="tabular">{film.year}</span>
               {film.runtime ? <span>{formatRuntime(film.runtime)}</span> : null}
@@ -233,7 +246,7 @@ export function MoviePage() {
           </section>
 
           <section id="cast" className="pt-14">
-            <h2 className="section-title mb-6">Cast & crew</h2>
+            <h2 className="section-title mb-6">{ask('cast', 'Cast & crew')}</h2>
             {cast.length > 0 && (
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 {shownCast.map((m, i) => (
@@ -256,18 +269,37 @@ export function MoviePage() {
           </section>
 
           <section id="watch" className="pt-14">
-            <h2 className="section-title mb-5">Where to watch</h2>
-            {indiaVersions && indiaVersions.length > 1 && (
-              <p className="mb-4 text-[14.5px]">
-                <span className="text-[var(--dust)]">Released in India in </span>
+            <h2 className="section-title mb-5">{ask('watch', 'Where to watch')}</h2>
+            <WhereToWatch title={film.title} availability={film.availability} />
+          </section>
+
+          {hasLanguages && indiaVersions && (
+            <section id="languages" className="pt-14">
+              <h2 className="section-title mb-4">{ask('languages', 'Languages')}</h2>
+              {languages && <p className="text-[16px] max-w-[68ch]">{languages}</p>}
+              <p className="mt-3">
                 {indiaVersions.map((l, i) => (
                   <Link key={l} to={`/discover?dub=${l}`} className="chip !h-7 !text-[12.5px] mr-1.5 mb-1.5 align-middle">{languageName(l)}{i === 0 ? ' (original)' : ''}</Link>
                 ))}
-                <span className="block mt-1 text-[12.5px] text-[var(--dim)]">Language versions vary by service; check the audio options on the provider.</span>
               </p>
-            )}
-            <WhereToWatch title={film.title} availability={film.availability} />
-          </section>
+              <p className="mt-1 text-[12.5px] text-[var(--dim)]">Language versions vary by service; check the audio options on the provider.</p>
+            </section>
+          )}
+
+          {money && (
+            <section className="pt-14" aria-labelledby="money-h">
+              <h2 id="money-h" className="section-title mb-4">{ask('money', 'Budget and box office')}</h2>
+              <p className="text-[16px] max-w-[68ch]">{money}</p>
+              <p className="mt-2 text-[12px] text-[var(--dim)]">In US dollars, as reported to TMDB.</p>
+            </section>
+          )}
+
+          {release && (
+            <section className="pt-14" aria-labelledby="release-h">
+              <h2 id="release-h" className="section-title mb-4">{ask('release', 'Release date')}</h2>
+              <p className="text-[16px] max-w-[68ch]">{release}</p>
+            </section>
+          )}
 
           {seriesFilms.length > 0 && series && (
             <section id="series" className="pt-14">
@@ -328,10 +360,19 @@ export function MoviePage() {
 
       {more.length > 0 && (
         <section id="more" className="shell pt-16">
-          <h2 className="section-title mb-6">More like this</h2>
+          <h2 className="section-title mb-6">{ask('similar', 'More like this')}</h2>
           <Rail itemWidth="clamp(140px, 42vw, 186px)" label="More like this">
             {more.map((m) => <PosterCard key={m.id} item={m} />)}
           </Rail>
+        </section>
+      )}
+
+      {lists.length > 0 && (
+        <section className="shell pt-14" aria-labelledby="lists-h">
+          <h2 id="lists-h" className="section-title mb-5">Ranked lists with {film.title}</h2>
+          <ul className="flex flex-wrap gap-2">
+            {lists.map((l) => <li key={l.href}><Link to={l.href} className="chip !h-9">{l.label}</Link></li>)}
+          </ul>
         </section>
       )}
 
