@@ -3,7 +3,8 @@ import { useParams, Link } from 'react-router-dom'
 import { Play, Plus, Check, ExternalLink, Heart } from 'lucide-react'
 import type { Content, CrewMember } from '@/types'
 import { loadContent } from '@/services/dataLoader'
-import { related, formatRuntime, formatVotes, genreLabel, byIds, languageName, countryName } from '@/services/catalog'
+import { related, formatRuntime, formatVotes, formatMoney, formatMoneyShort, genreLabel, byIds, languageName, countryName } from '@/services/catalog'
+import { MARKET_NAME } from '@/components/content/WhereToWatch'
 import { useCollections, seriesName } from '@/components/content/CollectionTile'
 import { Avatar } from '@/components/ui/Avatar'
 import { WhereToWatch } from '@/components/content/WhereToWatch'
@@ -44,6 +45,9 @@ function CreditRow({ role, crew }: { role: string; crew: CrewMember[] }) {
     </div>
   )
 }
+
+const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+const fmtDate = (d: string) => { const t = new Date(`${d}T00:00:00`); return Number.isNaN(t.getTime()) ? d : dateFmt.format(t) }
 
 export function MoviePage() {
   const { id } = useParams<{ id: string }>()
@@ -117,6 +121,16 @@ export function MoviePage() {
   const cast = film.cast ?? []
   const shownCast = castAll ? cast : cast.slice(0, 12)
   const crew = film.crew ?? []
+  // Age rating and release date for the reader's country, falling back to the US / first release
+  const cert = film.certifications?.find((c) => c.market === prefs.market) ?? film.certifications?.find((c) => c.market === 'US')
+  const localRelease = film.releaseDates?.find((d) => d.market === prefs.market)
+  const releasedOn = localRelease
+    ? `${fmtDate(localRelease.date)} in ${MARKET_NAME[localRelease.market] ?? localRelease.market}`
+    : film.releaseDate ? fmtDate(film.releaseDate) : film.year ? String(film.year) : null
+  const multiple = film.budget && film.revenue ? film.revenue / film.budget : 0
+  // Language versions released in India: original first, then dubs
+  const indiaVersions = film.releaseLanguages?.IN
+  const versionsText = indiaVersions?.map((l, i) => (i === 0 ? `${languageName(l)} (original)` : languageName(l))).join(', ')
 
   return (
     <main className="page-enter">
@@ -141,6 +155,7 @@ export function MoviePage() {
               <span className="tabular">{film.year}</span>
               {film.runtime ? <span>{formatRuntime(film.runtime)}</span> : null}
               {film.languages?.[0] && <span>{languageName(film.languages[0])}</span>}
+              {cert && <span className="px-1.5 border border-white/40 rounded text-[13px] leading-[22px]" title={`Rated ${cert.rating} in ${MARKET_NAME[cert.market] ?? cert.market}`}>{cert.rating}</span>}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {film.genres.map((g) => (
@@ -160,6 +175,13 @@ export function MoviePage() {
                   <p className="text-[12.5px] text-white/60 mt-1 tabular">{formatVotes(imdb.count)} votes</p>
                 </div>
               )}
+              {film.revenue ? (
+                <div>
+                  <p className="text-[12px] font-semibold text-white/60 mb-1">Box office</p>
+                  <p className="font-display font-black text-[40px] leading-none tabular">{formatMoneyShort(film.revenue)}</p>
+                  <p className="text-[12.5px] text-white/60 mt-1 tabular">{film.budget ? `on a ${formatMoney(film.budget)} budget` : 'worldwide'}</p>
+                </div>
+              ) : null}
               {tmdb && (
                 <div>
                   <p className="text-[12px] font-semibold text-white/60 mb-1">TMDB score</p>
@@ -235,6 +257,15 @@ export function MoviePage() {
 
           <section id="watch" className="pt-14">
             <h2 className="section-title mb-5">Where to watch</h2>
+            {indiaVersions && indiaVersions.length > 1 && (
+              <p className="mb-4 text-[14.5px]">
+                <span className="text-[var(--dust)]">Released in India in </span>
+                {indiaVersions.map((l, i) => (
+                  <Link key={l} to={`/discover?dub=${l}`} className="chip !h-7 !text-[12.5px] mr-1.5 mb-1.5 align-middle">{languageName(l)}{i === 0 ? ' (original)' : ''}</Link>
+                ))}
+                <span className="block mt-1 text-[12.5px] text-[var(--dim)]">Language versions vary by service; check the audio options on the provider.</span>
+              </p>
+            )}
             <WhereToWatch title={film.title} availability={film.availability} />
           </section>
 
@@ -262,12 +293,16 @@ export function MoviePage() {
           <h2 className="section-title mb-5">Details</h2>
           <dl className="text-[14.5px]">
             {[
-              ['Released', film.year ? String(film.year) : null],
+              ['Release date', releasedOn],
+              [`Rated in ${MARKET_NAME[cert?.market ?? ''] ?? cert?.market}`, cert?.rating],
               ['Runtime', formatRuntime(film.runtime)],
-              ['Languages', film.languages?.map(languageName).join(', ')],
-              ['Countries', film.countries?.map(countryName).join(', ')],
-              ['Production', film.productionCompanies?.join(', ')],
-              ['Also known as', film.alternativeTitles?.slice(0, 3).join(', ')],
+              ['Budget', formatMoney(film.budget)],
+              ['Box office (worldwide)', film.revenue ? `${formatMoney(film.revenue)}${multiple >= 0.1 ? ` (${multiple >= 10 ? Math.round(multiple) : multiple.toFixed(1)}× its budget)` : ''}` : null],
+              [film.languages && film.languages.length > 1 ? 'Spoken languages' : 'Language', film.languages?.map(languageName).join(', ')],
+              ['Released in India in', versionsText],
+              [film.countries && film.countries.length > 1 ? 'Countries' : 'Country', film.countries?.map(countryName).join(', ')],
+              ['Production companies', film.productionCompanies?.join(', ')],
+              ['Also known as', film.alternativeTitles?.slice(0, 6).join(', ')],
             ].filter(([, v]) => v).map(([k, v]) => (
               <div key={k} className="py-3 border-b border-[var(--line-lo)]">
                 <dt className="text-[12.5px] text-[var(--dust)]">{k}</dt>
@@ -275,11 +310,19 @@ export function MoviePage() {
               </div>
             ))}
           </dl>
-          {imdbUrl && (
-            <a href={imdbUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4">
-              Open on IMDb <ExternalLink size={14} />
-            </a>
-          )}
+          <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2">
+            {imdbUrl && (
+              <a href={imdbUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4">
+                Open on IMDb <ExternalLink size={14} />
+              </a>
+            )}
+            {film.homepage && (
+              <a href={film.homepage} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-[14px] font-semibold text-[var(--tungsten)] hover:underline underline-offset-4">
+                Official website <ExternalLink size={14} />
+              </a>
+            )}
+          </div>
+          {(film.budget || film.revenue) ? <p className="mt-4 text-[12px] text-[var(--dim)]">Budget and box office in US dollars, as reported to TMDB.</p> : null}
         </aside>
       </div>
 

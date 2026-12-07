@@ -17,8 +17,9 @@ import logging
 import shutil
 from collections import defaultdict
 
+import compile_frontend_data as films
 from compile_frontend_data import (CACHE_ROOT, MOVI_DATA, POSTER_PREFIX, MARKETS, OFFER_TYPES, STREAM_TYPES, _write,
-                                   load_nm_by_tmdb, person_shard)
+                                   load_nm_by_tmdb, person_shard, load_release_languages, release_languages)
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s  %(message)s', datefmt='%H:%M:%S')
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ def offers(avail: dict) -> dict:
 
 def main():
     nm_by_tmdb = load_nm_by_tmdb()
+    films.RELEASE_LANGS.update(load_release_languages())
     pid = lambda tmdb_person: nm_by_tmdb.get(tmdb_person) or f't{tmdb_person}'
     imdb_list = json.loads((CACHE_ROOT / 'tv_imdb.json').read_text(encoding='utf-8'))
     found = json.loads((CACHE_ROOT / 'tmdb_tv_find.json').read_text(encoding='utf-8'))
@@ -127,6 +129,7 @@ def main():
             'trailers': d['trailers'],
             'certification': d['certification'],
             'availability': offers(d['availability']),
+            'releaseLanguages': release_languages(s['imdb'], d['language']),
             'updated': d['fetchedAt'],
         }
         shards[tv_shard(tid)][sid] = rec
@@ -135,7 +138,8 @@ def main():
         poster = d['poster'] or ''
         rows.append([tid, s['title'], s['startYear'] or 0, poster, gmask, s['rating'], s['votes'],
                      d['language'] or '', ' '.join(d['countries'][:3]), s['endYear'] or 0,
-                     d['seasonCount'] or 0, 1 if rec['mini'] else 0, rec['originalTitle'] or ''])
+                     d['seasonCount'] or 0, 1 if rec['mini'] else 0, rec['originalTitle'] or '',
+                     ' '.join(((rec['releaseLanguages'] or {}).get('IN') or [])[1:])])
 
         def credit(person_id, name, photo, job, character, episodes):
             p = people.setdefault(person_id, {'name': name, 'photo': photo, 'credits': []})

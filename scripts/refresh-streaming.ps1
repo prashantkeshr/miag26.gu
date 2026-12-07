@@ -51,7 +51,12 @@ try {
 
     if (-not $SkipFetch) {
         Invoke-Step 'Refresh TV series from TMDB' { python build_phase7_tv.py --steps details,seasons --max-age $MaxAgeDays }
+        # Certificates and release dates for films not fetched yet (cached ones are kept)
+        Invoke-Step 'Fetch release dates and certificates' { python build_phase8_release.py }
     }
+
+    # Language versions released in India (dubs), from the local IMDb title.akas dump
+    Invoke-Step 'Build release languages' { python build_release_languages.py }
 
     Invoke-Step 'Compile film data' { python compile_frontend_data.py --top 50000 }
     Invoke-Step 'Compile TV data' { python compile_tv_data.py }

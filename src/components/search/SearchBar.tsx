@@ -59,13 +59,14 @@ export function SearchBar({
     setActive(-1)
     const long = v.trim().length >= 2
     setSuggestions(long ? getSuggestions(v).slice(0, 5) : [])
-    setPeople(long ? searchPeople(v, 3) : [])
+    // Names need 3 letters: two ("up") match too many obscure people
+    setPeople(v.trim().length >= 3 ? searchPeople(v, 3) : [])
   }
 
   // The people index arrives after the first focus; refresh the panel when it does
   const focus = () => {
     setOpen(true)
-    ensurePeople().then(() => { if (inputRef.current?.value.trim().length) setPeople(searchPeople(inputRef.current.value, 3)) })
+    ensurePeople().then(() => { if ((inputRef.current?.value.trim().length ?? 0) >= 3) setPeople(searchPeople(inputRef.current!.value, 3)) })
     ensureAka().then(() => { const v = inputRef.current?.value ?? ''; if (v.trim().length >= 2) setSuggestions(getSuggestions(v).slice(0, 5)) })
   }
 

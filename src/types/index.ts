@@ -113,6 +113,14 @@ export interface Content extends ContentSummary {
   trailers?: Trailer[]
   ratings?: Ratings[]
   certifications?: Certification[]
+  /** First release, YYYY-MM-DD (TMDB) */
+  releaseDate?: string | null
+  /** US dollars, as reported to TMDB */
+  budget?: number | null
+  revenue?: number | null
+  homepage?: string | null
+  /** Language versions released per country, original first (India only for now): {IN: ['te', 'hi', 'ta']} */
+  releaseLanguages?: Record<string, string[]> | null
   externalIds?: ExternalIdentifier[]
   availabilitySummary?: Record<string, AvailabilityEntry[]>
   sources?: DataSource[]
@@ -302,6 +310,8 @@ export interface SearchIndexEntry {
   countries?: string[]
   /** original title when it differs, e.g. 'Sen to Chihiro no kamikakushi' (set once search/aka.json loads) */
   aka?: string
+  /** Other language versions released in India (dubs), e.g. ['hi', 'ta', 'te'] */
+  versions?: string[]
   /** Series only: last year aired (undefined while running), season count, limited series */
   endYear?: number
   seasons?: number
@@ -494,6 +504,8 @@ export interface Series {
   trailers: string[]
   certification: Record<string, string>
   availability: Record<string, Offer[]>
+  /** Language versions released per country, original first (India only): {IN: ['en', 'hi']} */
+  releaseLanguages?: Record<string, string[]> | null
   updated?: string
 }
 

@@ -115,6 +115,8 @@ export interface BrowseFilter {
   country?: string
   /** Only titles from the reader's country or in its languages (Hindi, Tamil… for India) */
   local?: boolean
+  /** Only titles available in this language in India: original language or a released dub ('hi') */
+  dub?: string
   /** Only these film ids (e.g. streaming on a provider); give `onlyKey` so results cache correctly */
   only?: Set<string>
   onlyKey?: string
@@ -143,6 +145,7 @@ export function browse(f: BrowseFilter): SearchIndexEntry[] {
       if (f.language && e.language !== f.language) return false
       if (f.country && !e.countries?.includes(f.country)) return false
       if (f.local && !isLocal(e)) return false
+      if (f.dub && e.language !== f.dub && !e.versions?.includes(f.dub)) return false
       if (f.only && !f.only.has(e.id)) return false
       return true
     })
@@ -191,7 +194,32 @@ export const LANGUAGE_NAMES: Record<string, string> = {
   no: 'Norwegian', fi: 'Finnish', cs: 'Czech', hu: 'Hungarian', th: 'Thai', id: 'Indonesian', ur: 'Urdu', pa: 'Punjabi',
   gu: 'Gujarati', el: 'Greek', he: 'Hebrew', ro: 'Romanian', tl: 'Tagalog', uk: 'Ukrainian', vi: 'Vietnamese',
 }
-export const languageName = (code: string) => LANGUAGE_NAMES[code] ?? code.toUpperCase()
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
+export const languageName = (code: string) => {
+  if (LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code]
+  try { return languageNames.of(code) ?? code.toUpperCase() } catch { return code.toUpperCase() }
+}
+
+/** $839 million, $1.02 billion, $850,000 */
+export function formatMoney(usd?: number | null) {
+  if (!usd) return ''
+  if (usd >= 1e9) return `$${Number((usd / 1e9).toFixed(2))} billion`
+  if (usd >= 1e6) return `$${Number((usd / 1e6).toFixed(usd >= 1e8 ? 0 : 1))} million`
+  return `$${Math.round(usd).toLocaleString('en-US')}`
+}
+
+/** $839M, $1.02B */
+export const formatMoneyShort = (usd?: number | null) =>
+  formatMoney(usd).replace(' million', 'M').replace(' billion', 'B')
+
+/** Titles per language in India, counting the original language and released dubs */
+export function versionCounts(kind: Kind = 'movie'): [string, number][] {
+  const counts: Record<string, number> = {}
+  for (const e of poolOf(kind)) {
+    for (const l of new Set([...(e.versions ?? []), ...(e.versions?.length && e.language ? [e.language] : [])])) counts[l] = (counts[l] ?? 0) + 1
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])
+}
 
 /** Primary-language counts, most common first */
 export function languageCounts(kind: Kind = 'movie'): [string, number][] {

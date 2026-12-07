@@ -243,6 +243,7 @@ export function SeriesPage() {
   const crewBy = (...jobs: string[]) => show.crew.filter((c) => jobs.includes(c.job ?? ''))
   const cert = show.certification[prefs.market] ?? show.certification.US
   const next = show.nextEpisode
+  const indiaVersions = show.releaseLanguages?.IN
 
   return (
     <main className="page-enter">
@@ -413,6 +414,15 @@ export function SeriesPage() {
 
           <section id="watch" className="pt-14">
             <h2 className="section-title mb-5">Where to watch</h2>
+            {indiaVersions && indiaVersions.length > 1 && (
+              <p className="mb-4 text-[14.5px]">
+                <span className="text-[var(--dust)]">Released in India in </span>
+                {indiaVersions.map((l, i) => (
+                  <Link key={l} to={`/tv?dub=${l}`} className="chip !h-7 !text-[12.5px] mr-1.5 mb-1.5 align-middle">{languageName(l)}{i === 0 ? ' (original)' : ''}</Link>
+                ))}
+                <span className="block mt-1 text-[12.5px] text-[var(--dim)]">Language versions vary by service; check the audio options on the provider.</span>
+              </p>
+            )}
             <WhereToWatch title={show.title} availability={show.availability} />
           </section>
         </div>
@@ -438,6 +448,7 @@ export function SeriesPage() {
               ['Episodes', show.episodeCount ? String(show.episodeCount) : null],
               ['Episode length', show.runtime ? formatRuntime(show.runtime) : null],
               ['Language', show.language ? languageName(show.language) : null],
+              ['Released in India in', indiaVersions?.map((l, i) => (i === 0 ? `${languageName(l)} (original)` : languageName(l))).join(', ')],
               ['Countries', show.countries.map(countryName).join(', ')],
               [`Rated in ${MARKET_NAME[prefs.market] ?? prefs.market}`, show.certification[prefs.market]],
             ].filter(([, val]) => val).map(([k, val]) => (

@@ -9,7 +9,7 @@ import { PosterCard } from '@/components/content/PosterCard'
 import { WideCard } from '@/components/content/WideCard'
 import { SearchBar } from '@/components/search/SearchBar'
 import {
-  browse, type Kind, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
+  browse, type Kind, versionCounts, countryCounts, countryName, genreCounts, genreLabel, languageCounts, languageName, DECADES, GENRE_ORDER, MOODS, SORTS, type SortKey,
 } from '@/services/catalog'
 import { loadStreaming } from '@/services/dataLoader'
 import { region } from '@/services/regional'
@@ -49,6 +49,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   // Without a search, lists open on what's popular in the reader's country
   const sort = (params.get('sort') as SortKey | null) ?? (q ? undefined : 'local')
   const local = params.get('local') === '1'
+  const dub = params.get('dub') ?? ''
   const view = params.get('view') === 'list' ? 'list' : 'grid'
   const lang = params.get('lang') ?? ''
   const country = params.get('country') ?? ''
@@ -75,7 +76,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const [peopleHits, setPeopleHits] = useState<PersonHit[]>([])
   useEffect(() => {
     let alive = true
-    if (!q) { setPeopleHits([]); return }
+    if (q.trim().length < 3) { setPeopleHits([]); return }
     ensurePeople().then(() => { if (alive) setPeopleHits(searchPeople(q, 8)) })
     ensureAka()  // original titles: results recompute when they arrive
     return () => { alive = false }
@@ -86,9 +87,9 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const results = useMemo(
     () => browse({
       kind, q, genres: genreKey ? genreKey.split(',') : [], decade, mood, minRating, sort, language: lang || undefined, country: country || undefined, local,
-      only: onIds, onlyKey: onIds ? `${streaming?.key}:${on}` : undefined,
+      dub: dub || undefined, only: onIds, onlyKey: onIds ? `${streaming?.key}:${on}` : undefined,
     }),
-    [kind, q, genreKey, decade, mood, minRating, sort, lang, country, local, onIds, streaming?.key, on, v],
+    [kind, q, genreKey, decade, mood, minRating, sort, lang, country, local, dub, onIds, streaming?.key, on, v],
   )
   const countKind = kind === 'tv' ? 'tv' : 'movie'
   const counts = useMemo(() => genreCounts(countKind), [countKind, v])
@@ -96,6 +97,8 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const genreList = useMemo(() => (countKind === 'tv' ? Object.keys(counts).sort((a, b) => counts[b] - counts[a]) : GENRE_ORDER), [countKind, counts])
   const languages = useMemo(() => languageCounts(countKind).slice(0, 14), [countKind, v])
   const countries = useMemo(() => countryCounts(countKind).slice(0, 16), [countKind, v])
+  // Indian language versions (original or dubbed)
+  const versions = useMemo(() => versionCounts(countKind).filter(([l]) => ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'mr'].includes(l)), [countKind, v])
 
   useEffect(() => { setShown(PAGE); setDrawer(false) }, [params])
 
@@ -114,6 +117,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const decadeObj = DECADES.find((d) => d.id === decade)
   const heading = (() => {
     if (q) return `Results for “${q}”`
+    if (dub && !genres.length && !on && !country && !lang) return `${Many} available in ${languageName(dub)}`
     const tongue = lang ? `${languageName(lang)} ` : local && here ? `${here.adjective} ` : ''
     const from = country ? ` from ${countryName(country)}` : ''
     if (on) return tongue || from ? `${tongue}${tongue ? many : Many}${from} on ${on}` : `${kind === 'tv' ? 'Series streaming' : 'Streaming'} on ${on}`
@@ -152,6 +156,7 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
     lang && { label: languageName(lang), clear: () => set('lang', null) },
     country && { label: countryName(country), clear: () => set('country', null) },
     local && here && { label: `${here.adjective} only`, clear: () => set('local', null) },
+    dub && { label: `In ${languageName(dub)}`, clear: () => set('dub', null) },
     on && { label: `On ${on}`, clear: () => set('on', null) },
   ].filter(Boolean) as { label: string; clear: () => void }[]
 
@@ -189,6 +194,18 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
           ))}
         </div>
       </FilterGroup>
+      {versions.length > 0 && (
+        <FilterGroup title="Available in (India)">
+          <div className="flex flex-wrap gap-2">
+            {versions.map(([code, n]) => (
+              <button key={code} className="chip !h-8 !px-3" aria-pressed={dub === code} onClick={() => set('dub', dub === code ? null : code)}>
+                {languageName(code)} <span className="opacity-50 tabular text-[11px]">{n.toLocaleString()}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-3 text-[12px] text-[var(--dim)]">{Many} released in India in this language, as the original or dubbed (IMDb release titles). Services may not carry every version.</p>
+        </FilterGroup>
+      )}
       <FilterGroup title="Country">
         <div className="flex flex-wrap gap-1.5">
           {here && (

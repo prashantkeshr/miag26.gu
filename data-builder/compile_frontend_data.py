@@ -57,18 +57,19 @@ COUNTRY_QID = {
 }
 
 LANG_QID = {
-    'Q1860':'en','Q1568':'hi','Q5287':'ja','Q9176':'ko','Q150':'fr',
-    'Q188':'de','Q1321':'es','Q652':'it','Q9067':'pt','Q7737':'ru',
-    'Q7850':'zh','Q5885':'bn','Q36236':'ta','Q7020':'te','Q32952':'mr',
-    'Q8097':'gu','Q27175':'kn','Q36811':'ml','Q9240':'ur','Q9316':'pa',
-    'Q33578':'or','Q36368':'ne','Q33057':'si','Q11059':'my','Q9074':'vi',
-    'Q9129':'id','Q9237':'ms','Q33549':'tl','Q9043':'ar','Q9252':'fa',
-    'Q8752':'tr','Q9087':'nl','Q9333':'ro','Q9402':'cs','Q9339':'sk',
-    'Q7026':'ca','Q9292':'sv','Q9299':'no','Q9303':'da','Q9344':'fi',
-    'Q9351':'hu','Q9358':'bg','Q9367':'sr','Q9375':'lt','Q9381':'lv',
-    'Q9383':'et','Q9414':'sl','Q9417':'mk','Q9418':'sq','Q9412':'bs',
-    'Q9306':'ru','Q9315':'uk','Q9327':'be','Q35564':'sw','Q36392':'am',
-    'Q36643':'yo','Q35634':'ha','Q35469':'ig','Q2244':'zu',
+    # Checked against TMDB's original language for films listing a single Wikidata language (2026-12-07)
+    'Q13955':'ar','Q9610':'bn','Q9303':'bs',
+    'Q9056':'cs','Q9035':'da','Q188':'de','Q9129':'el','Q1860':'en',
+    'Q7976':'en','Q1321':'es','Q8752':'eu','Q9168':'fa','Q1412':'fi',
+    'Q150':'fr','Q9288':'he','Q1568':'hi','Q9067':'hu','Q9240':'id',
+    'Q294':'is','Q652':'it','Q5287':'ja','Q33673':'kn','Q9176':'ko',
+    'Q36368':'ku','Q36236':'ml','Q1571':'mr',
+    'Q7411':'nl','Q9043':'no','Q58635':'pa',
+    'Q809':'pl','Q5146':'pt','Q750553':'pt','Q7913':'ro','Q7737':'ru',
+    'Q9299':'sr','Q9027':'sv',
+    'Q5885':'ta','Q8097':'te','Q9217':'th','Q256':'tr',
+    'Q9186':'yue','Q7033959':'yue','Q9192':'zh','Q7850':'zh',
+    'Q727694':'zh','Q24841726':'zh','Q262828':'zh',
 }
 
 SOURCE_DEFS = {
@@ -155,6 +156,32 @@ def load_nm_by_tmdb() -> dict:
 
 NM_BY_TMDB: dict = {}
 
+# IMDb id → {market: [language codes]} from build_release_languages.py
+RELEASE_LANGS: dict = {}
+
+
+def load_release_languages() -> dict:
+    path = CACHE_ROOT / 'release_languages.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+
+
+def release_languages(imdb_id: str, original: str | None) -> dict | None:
+    """{market: [original language first, then the other language versions released there]}"""
+    found = RELEASE_LANGS.get(imdb_id)
+    if not found:
+        return None
+    # Only India's lists are real evidence of language versions (Hindi, Tamil, Telugu… dubs). Elsewhere
+    # IMDb gives almost every film a title in the local language (US Spanish, Japanese), and in India an
+    # English display title, so English counts only as the original.
+    out = {}
+    for mk, langs in found.items():
+        if mk != 'IN':
+            continue
+        lst = ([original] if original else []) + [l for l in langs if l != original and l != 'en']
+        if len(lst) > 1:
+            out[mk] = lst
+    return out or None
+
 
 def load_credits(tmdb_id) -> dict | None:
     if not tmdb_id:
@@ -163,24 +190,49 @@ def load_credits(tmdb_id) -> dict | None:
     return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
 
 
-def load_tmdb_extras(tmdb_id) -> tuple[dict | None, list | None]:
-    """(belongs_to_collection, [best YouTube trailer]) from the cached TMDB movie record."""
+def load_tmdb_extras(tmdb_id) -> tuple[dict | None, list | None, dict]:
+    """(belongs_to_collection, [best YouTube trailer], facts) from the cached TMDB movie record.
+    facts: releaseDate, budget, revenue (US dollars; tiny placeholder values dropped), companies,
+    homepage, spoken language codes, production country codes, original language."""
     if not tmdb_id:
-        return None, None
+        return None, None, {}
     p = CACHE_ROOT / 'tmdb' / f'{tmdb_id}.json'
     if not p.exists():
-        return None, None
-    b = p.read_bytes()
-    if b'"belongs_to_collection":{' not in b and b'"videos"' not in b:
-        return None, None
+        return None, None, {}
     try:
-        data = json.loads(b) or {}
+        data = json.loads(p.read_bytes()) or {}
     except Exception:
-        return None, None
+        return None, None, {}
     t = best_trailer((data.get('videos') or {}).get('results') or [])
     trailer = [{'site': 'youtube', 'key': t['key'], 'name': t.get('name', 'Trailer'),
                 'type': (t.get('type') or 'Trailer').lower(), 'official': bool(t.get('official'))}] if t else None
-    return data.get('belongs_to_collection'), trailer
+    money = lambda v: v if isinstance(v, (int, float)) and v >= 10000 else None
+    facts = {
+        'releaseDate': data.get('release_date') or None,
+        'budget': money(data.get('budget')),
+        'revenue': money(data.get('revenue')),
+        'companies': [c['name'] for c in data.get('production_companies') or [] if c.get('name')][:6],
+        'homepage': data.get('homepage') or None,
+        'spoken': [l['iso_639_1'] for l in data.get('spoken_languages') or [] if l.get('iso_639_1')],
+        'countries': [c['iso_3166_1'] for c in data.get('production_countries') or [] if c.get('iso_3166_1')],
+        'language': data.get('original_language') or None,
+    }
+    return data.get('belongs_to_collection'), trailer, facts
+
+
+def load_release(tmdb_id) -> tuple[list | None, list | None]:
+    """(certifications, releaseDates) per market from Phase 8 (TMDB release_dates)."""
+    if not tmdb_id:
+        return None, None
+    p = CACHE_ROOT / 'tmdb_release' / f'{tmdb_id}.json'
+    if not p.exists():
+        return None, None
+    data = json.loads(p.read_text(encoding='utf-8'))
+    types = {1: 'premiere', 2: 'theatrical', 3: 'theatrical', 4: 'digital', 5: 'physical', 6: 'broadcast'}
+    certs = [{'market': mk, 'rating': d['cert']} for mk, d in data.items() if d.get('cert')]
+    dates = [{'market': mk, 'date': d['date'], 'type': types.get(d.get('type'), 'theatrical')}
+             for mk, d in data.items() if d.get('date')]
+    return certs or None, dates or None
 
 
 OFFER_TYPES = ('subscription', 'free', 'ad_supported', 'rent', 'buy')
@@ -279,7 +331,14 @@ def transform_movie(m: dict, people: dict) -> dict:
                 crew.append({'personId': k[0], 'name': c['name'], 'role': role, 'profilePath': c.get('profile')})
     directors = [c['name'] for c in crew if c['role'] == 'director']
     writers = [c['name'] for c in crew if c['role'] == 'writer']
-    coll, cached_trailer = load_tmdb_extras(tmdb_id)
+    coll, cached_trailer, facts = load_tmdb_extras(tmdb_id)
+    certifications, release_dates = load_release(tmdb_id)
+    # Wikidata's lists come first; TMDB fills gaps (Wikidata ids we don't map, films it lacks)
+    if not languages and facts.get('language') and facts['language'] != 'xx':
+        languages = [facts['language']]
+    languages = list(dict.fromkeys(languages + [l for l in facts.get('spoken', []) if l != 'xx']))[:8]
+    if not countries:
+        countries = facts.get('countries', [])[:6]
 
     # Aliases (keep first 10 non-duplicate non-primary titles)
     primary = m['title']['primary'] or ''
@@ -318,7 +377,14 @@ def transform_movie(m: dict, people: dict) -> dict:
         'ratings':         ratings or None,
         'alternativeTitles': alt_titles or None,
         'keywords':        m.get('keywords') or None,
-        'productionCompanies': None,
+        'productionCompanies': facts.get('companies') or None,
+        'releaseDate':     facts.get('releaseDate'),
+        'releaseDates':    release_dates,
+        'certifications':  certifications,
+        'budget':          facts.get('budget'),
+        'revenue':         facts.get('revenue'),
+        'homepage':        facts.get('homepage'),
+        'releaseLanguages': release_languages(imdb_id, languages[0] if languages else None),
         'directors':       directors or None,
         'writers':         writers or None,
         'cast':            cast or None,
@@ -419,10 +485,12 @@ def write_search(all_content: list) -> list:
         poster = c.get('posterPath') or ''
         if poster.startswith(POSTER_PREFIX):
             poster = poster[len(POSTER_PREFIX):]
-        # [id number, title, year, poster, genre bits, rating, votes, language, up to 3 countries "US GB"]
+        # [id number, title, year, poster, genre bits, rating, votes, language, up to 3 countries "US GB",
+        #  other language versions released in India "hi ta te"]
+        india = ((c.get('releaseLanguages') or {}).get('IN') or [])[1:]
         return [int(c['id'].split('-')[1]), c['title'], c['year'] or 0, poster,
                 sum(gbit[g] for g in (c.get('genres') or [])), c.get('rating') or 0, c.get('popularity') or 0,
-                (c.get('languages') or [''])[0], ' '.join((c.get('countries') or [])[:3])]
+                (c.get('languages') or [''])[0], ' '.join((c.get('countries') or [])[:3]), ' '.join(india)]
 
     for name, part in (('core', sorted_content[:SEARCH_CORE]), ('rest', sorted_content[SEARCH_CORE:])):
         _write(MOVI_DATA / 'search' / f'{name}.json',
@@ -553,6 +621,8 @@ def main():
         for v in (m.get('people') or {}).values():
             needed.update(v or [])
     NM_BY_TMDB.update(load_nm_by_tmdb())
+    RELEASE_LANGS.update(load_release_languages())
+    log.info(f'  {len(RELEASE_LANGS):,} films with release languages')
     log.info(f'  {len(NM_BY_TMDB):,} TMDB people mapped to IMDb ids')
     needed.update(NM_BY_TMDB.values())
     people = build_people_lookup(needed)

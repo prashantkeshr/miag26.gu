@@ -61,9 +61,22 @@ Batch B — keeping data fresh (script done 2026-12-06):
 6. [ ] **Schedule it**: Windows Task Scheduler, monthly on the 1st at 2:00 AM (the owner sets this up; steps are
    in the chat of 2026-12-06). Needs the PC on or asleep, about an hour.
 
-Next — data the site has but doesn't show yet (needs a full compile):
-10. [ ] Budget and box office, exact release date, production companies, official website, spoken languages
-    (all in the TMDB cache); age ratings for films (new TMDB fetch, `release_dates`); more alternative titles.
+Film facts (built 2026-12-06):
+10. [x] Budget and box office (USD, as TMDB reports them, with the multiple), release date in the reader's market,
+    age certificates per market (`build_phase8_release.py`, TMDB `release_dates`), production companies, official
+    website, spoken languages, up to 6 alternative titles.
+11. [x] **Language versions released in India** (`build_release_languages.py`, IMDb `title.akas`): "Released in India
+    in English (original), Hindi, Tamil, Telugu" on film and series pages, and an "Available in (India)" filter on
+    Discover for films and series (`?dub=hi`). India only: other markets' akas rows are mostly display titles.
+    Conservative on purpose: IMDb lists English titles under Hindi/Tamil labels for thousands of titles, so a row
+    counts only with a native-script title, a "dubbed version" note or a real release type (about 3,000 titles;
+    misses some real dubs, such as Endgame in Tamil, rather than showing false ones).
+    Budgets stay in USD: converting a 1990s budget at today's rupee rate would mislead.
+12. [x] People suggestions in search start at 3 letters (two letters matched obscure names).
+13. [x] **Language fix**: the Wikidata language-id table had wrong ids (Tamil films shown as Bengali, Telugu as
+    Gujarati, Malayalam as Tamil, Norwegian as Arabic…) and missed Turkish, Kannada, Bengali, Swedish, Polish,
+    Portuguese. Rebuilt from the data: each id maps to TMDB's original language for films listing only that id.
+    Ids with no evidence are left out; TMDB's language fills the gap.
 
 Batch C — TV series (Phase 7, built 2026-12-06):
 7. [x] **Data**: `build_phase7_tv.py` takes the 10,000 most-voted IMDb `tvSeries`/`tvMiniSeries`, finds them on TMDB

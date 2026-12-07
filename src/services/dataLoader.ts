@@ -38,8 +38,8 @@ interface CompactIndex {
   v: number
   posterPrefix: string
   genres: string[]
-  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language, countries "US GB"] */
-  rows: [number, string, number, string, number, number, number, string?, string?][]
+  /** [idNumber, title, year, posterPath, genreBitmask, rating, votes, language, countries "US GB", India versions "hi ta"] */
+  rows: [number, string, number, string, number, number, number, string?, string?, string?][]
 }
 
 const normalizeTitle = (t: string) =>
@@ -49,7 +49,7 @@ const normalizeTitle = (t: string) =>
 export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactIndex>(`${BASE}/search/${part}.json`)
   cache.delete(`${BASE}/search/${part}.json`)
-  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language, countries]) => ({
+  return data.rows.map(([num, title, year, poster, gmask, rating, votes, language, countries, versions]) => ({
     id: `MOV-${String(num).padStart(8, '0')}`,
     type: 'content',
     contentType: 'movie',
@@ -62,21 +62,22 @@ export async function loadSearchPart(part: 'core' | 'rest'): Promise<SearchIndex
     popularity: votes,
     language: language || undefined,
     countries: countries ? countries.split(' ') : undefined,
+    versions: versions ? versions.split(' ') : undefined,
   }))
 }
 
 interface CompactSeriesIndex {
   posterPrefix: string
   genres: string[]
-  /** [tmdbId, title, startYear, poster, genreMask, rating, votes, language, countries, endYear, seasons, mini, originalTitle] */
-  rows: [number, string, number, string, number, number, number, string, string, number, number, number, string][]
+  /** [tmdbId, title, startYear, poster, genreMask, rating, votes, language, countries, endYear, seasons, mini, originalTitle, India versions] */
+  rows: [number, string, number, string, number, number, number, string, string, number, number, number, string, string?][]
 }
 
 /** The ~10,000 most-voted TV series, as search entries with ids like TV-1399. */
 export async function loadSeriesIndex(): Promise<SearchIndexEntry[]> {
   const data = await fetchJSON<CompactSeriesIndex>(`${BASE}/search/tv.json`)
   cache.delete(`${BASE}/search/tv.json`)
-  return data.rows.map(([tid, title, year, poster, gmask, rating, votes, language, countries, endYear, seasons, mini, aka]) => ({
+  return data.rows.map(([tid, title, year, poster, gmask, rating, votes, language, countries, endYear, seasons, mini, aka, versions]) => ({
     id: `TV-${tid}`,
     type: 'content',
     contentType: 'tv_series',
@@ -93,6 +94,7 @@ export async function loadSeriesIndex(): Promise<SearchIndexEntry[]> {
     language: language || undefined,
     countries: countries ? countries.split(' ') : undefined,
     aka: aka || undefined,
+    versions: versions ? versions.split(' ') : undefined,
   }))
 }
 
