@@ -7,6 +7,7 @@ import { formatRuntime, formatVotes, genreLabel } from '@/services/catalog'
 import { usePreferences } from '@/hooks/usePreferences'
 import { Poster } from '@/components/ui/Poster'
 import { TrailerModal } from '@/components/ui/Modal'
+import { addToSpotlight } from '@/services/spotlight'
 
 const DWELL_MS = 9000
 
@@ -19,12 +20,16 @@ export function HeroSpotlight({ picks }: { picks: SearchIndexEntry[] }) {
 
   useEffect(() => {
     let alive = true
-    Promise.allSettled(picks.map((p) => loadContent(p.id))).then((res) => {
-      if (!alive) return
-      // a hero needs a backdrop; six is plenty even when the draw had spares
-      setFilms(res.flatMap((r) => (r.status === 'fulfilled' && r.value.backdropPath ? [r.value] : [])).slice(0, 6))
-      setIdx(0)
-    })
+    // Each film joins the hero the moment its details arrive, so a slow connection shows the first one
+    // straight away. A new draw (country change) keeps the old films on screen until its first film is in.
+    let first = true
+    for (const p of picks) {
+      loadContent(p.id).then((film) => {
+        if (!alive || !film.backdropPath) return
+        if (first) { first = false; setFilms(addToSpotlight([], film)); setIdx(0) }
+        else setFilms((shown) => addToSpotlight(shown, film))
+      }).catch(() => { /* a film that fails to load is just left out */ })
+    }
     return () => { alive = false }
   }, [picks])
 

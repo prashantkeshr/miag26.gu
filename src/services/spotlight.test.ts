@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pickSpotlight } from './spotlight.ts'
+import { addToSpotlight, pickSpotlight } from './spotlight.ts'
 import type { SearchIndexEntry } from '../types/index.ts'
 
 const film = (id: string, year: number, votes: number, language = 'en', rating = 7): SearchIndexEntry =>
@@ -56,4 +56,15 @@ test('skips poorly rated and barely voted titles', () => {
     const ids = pickSpotlight(weak, { n: 6, isLocal: telugu, random: seq(s / 20, 0.5) }).map((p) => p.id)
     assert.ok(!ids.includes('te-bad') && !ids.includes('te-tiny'))
   }
+})
+
+test('the hero takes films as they arrive: backdrop needed, no repeats, at most six', () => {
+  const f = (id: string, backdrop = true) => ({ id, backdropPath: backdrop ? `/${id}.jpg` : null })
+  let shown: { id: string; backdropPath: string | null }[] = []
+  shown = addToSpotlight(shown, f('a'))
+  shown = addToSpotlight(shown, f('b', false))
+  shown = addToSpotlight(shown, f('a'))
+  assert.deepEqual(shown.map((x) => x.id), ['a'])
+  for (const id of ['c', 'd', 'e', 'g', 'h', 'i']) shown = addToSpotlight(shown, f(id))
+  assert.deepEqual(shown.map((x) => x.id), ['a', 'c', 'd', 'e', 'g', 'h'])
 })

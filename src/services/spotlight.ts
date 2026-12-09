@@ -44,3 +44,15 @@ export function pickSpotlight(films: SearchIndexEntry[], o: SpotlightOptions): S
   const rest = draw(pool.filter((e) => !o.isLocal(e)))
   return [...own, ...rest].slice(0, o.n)
 }
+
+/** Most films the hero rotates through */
+export const SPOTLIGHT_MAX = 6
+
+/**
+ * Add a film to the hero as soon as its details arrive, so a slow connection shows the first film
+ * instead of waiting for all of them. A hero needs a backdrop; no repeats; at most six.
+ */
+export function addToSpotlight<T extends { id: string; backdropPath?: string | null }>(shown: T[], film: T): T[] {
+  if (!film.backdropPath || shown.length >= SPOTLIGHT_MAX || shown.some((f) => f.id === film.id)) return shown
+  return [...shown, film]
+}
