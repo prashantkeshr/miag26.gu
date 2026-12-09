@@ -1,8 +1,7 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { Footer } from '@/components/layout/Footer'
-import { Logo } from '@/components/layout/Logo'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
 import { loadSearchPart, loadMarkets, loadSeriesIndex, loadStreaming } from '@/services/dataLoader'
 import { setMarket, setStreamingHere } from '@/services/regional'
@@ -69,11 +68,11 @@ function AppShell() {
   }, [prefs.market])
 
   useEffect(() => {
+    loadMarkets().then(setMarkets).catch(() => {})
     // Start on the 8,000 most-voted films, then fold in the other 42,000 in the background
-    Promise.all([loadSearchPart('core'), loadMarkets().catch(() => [] as Market[])])
-      .then(([core, mks]) => {
+    loadSearchPart('core')
+      .then((core) => {
         initSearchEngine(core)
-        setMarkets(mks)
         loadSearchPart('rest').then(extendSearchEngine).catch((e) => console.error('Failed to load the full catalogue:', e))
           // Series after the films, so they never delay the first page
           .finally(() => loadSeriesIndex().then(addSeries).catch((e) => console.error('Failed to load series:', e)).finally(markCatalogComplete))
@@ -83,21 +82,13 @@ function AppShell() {
   }, [])
 
   // Pages that aren't film/series/person/list/policy pages are released by the shell once the index is in
-  useReleaseStatic(ready && staticMode() === 'app', failed)
+  // (a film, series, list or policy page releases itself, so a failed index only holds the pages built from it)
+  const shellReleases = staticMode() === 'app'
+  useReleaseStatic(ready && shellReleases, failed && shellReleases)
 
-  if (!ready) {
-    return (
-      <div className="fixed inset-0 grid place-items-center bg-[var(--velvet)]">
-        <div className="text-center page-enter">
-          <Logo />
-          <div className="mt-6 mx-auto w-40 h-[3px] rounded-full bg-[var(--seat)] overflow-hidden">
-            <div className="h-full w-1/3 bg-[var(--tungsten)] rounded-full" style={{ animation: 'loader 1.1s var(--ease-io) infinite' }} />
-          </div>
-          <p className="mt-4 text-[13px] text-[var(--dust)]">Loading films</p>
-        </div>
-      </div>
-    )
-  }
+  // The film index is ~400 KB: only pages built from it wait for it. A film, series, list or policy page
+  // loads its own small file and shows as soon as that arrives, which matters on slow connections.
+  const needsIndex = (page: ReactNode) => (ready ? page : <PageLoader />)
 
   return (
     <>
@@ -107,18 +98,18 @@ function AppShell() {
       <div id="main">
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/discover" element={<BrowsePage />} />
-            <Route path="/search" element={<BrowsePage />} />
-            <Route path="/top" element={<TopPage />} />
-            <Route path="/top/tv" element={<TopPage key="tv" kind="tv" />} />
+            <Route path="/" element={needsIndex(<HomePage />)} />
+            <Route path="/discover" element={needsIndex(<BrowsePage />)} />
+            <Route path="/search" element={needsIndex(<BrowsePage />)} />
+            <Route path="/top" element={needsIndex(<TopPage />)} />
+            <Route path="/top/tv" element={needsIndex(<TopPage key="tv" kind="tv" />)} />
             <Route path="/movie/:id" element={<MoviePage />} />
             <Route path="/tv/:id" element={<SeriesPage />} />
-            <Route path="/tv" element={<BrowsePage kind="tv" />} />
-            <Route path="/watchlist" element={<WatchlistPage />} />
-            <Route path="/person/:id" element={<PersonPage />} />
-            <Route path="/collection/:id" element={<CollectionPage />} />
-            <Route path="/collections" element={<CollectionsPage />} />
+            <Route path="/tv" element={needsIndex(<BrowsePage kind="tv" />)} />
+            <Route path="/watchlist" element={needsIndex(<WatchlistPage />)} />
+            <Route path="/person/:id" element={needsIndex(<PersonPage />)} />
+            <Route path="/collection/:id" element={needsIndex(<CollectionPage />)} />
+            <Route path="/collections" element={needsIndex(<CollectionsPage />)} />
             <Route path="/developers" element={<DevelopersPage />} />
             <Route path="/language/:slug" element={<HubPage />} />
             <Route path="/genre/:slug" element={<HubPage />} />

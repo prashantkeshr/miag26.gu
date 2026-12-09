@@ -21,7 +21,9 @@ export function HeroSpotlight({ picks }: { picks: SearchIndexEntry[] }) {
     let alive = true
     Promise.allSettled(picks.map((p) => loadContent(p.id))).then((res) => {
       if (!alive) return
-      setFilms(res.flatMap((r) => (r.status === 'fulfilled' && r.value.backdropPath ? [r.value] : [])))
+      // a hero needs a backdrop; six is plenty even when the draw had spares
+      setFilms(res.flatMap((r) => (r.status === 'fulfilled' && r.value.backdropPath ? [r.value] : [])).slice(0, 6))
+      setIdx(0)
     })
     return () => { alive = false }
   }, [picks])
@@ -36,7 +38,7 @@ export function HeroSpotlight({ picks }: { picks: SearchIndexEntry[] }) {
     return <section className="h-[78vh] min-h-[560px] skeleton !rounded-none" aria-label="Loading featured films" />
   }
 
-  const film = films[idx]
+  const film = films[idx] ?? films[0]
   const inList = prefs.watchlist.includes(film.id)
   const trailerKey = film.trailers?.find((t) => t.site === 'youtube')?.key
   const imdb = film.ratings?.find((r) => r.source === 'IMDb')

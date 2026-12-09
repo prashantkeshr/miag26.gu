@@ -13,7 +13,9 @@ import {
 } from '@/services/catalog'
 import { CollectionTile, useCollections } from '@/components/content/CollectionTile'
 import { usePreferences } from '@/hooks/usePreferences'
-import { region } from '@/services/regional'
+import { region, isLocal } from '@/services/regional'
+import { getAllContent } from '@/services/searchEngine'
+import { pickSpotlight } from '@/services/spotlight'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
 
@@ -204,11 +206,16 @@ export function HomePage() {
   })
 
   const v = useCatalogVersion()
-  // The spotlight keeps its first picks so the hero doesn't swap films under the reader
-  const spotlight = useMemo(() => newReleases(6), [])
+  // A fresh draw of the reader's country's recent hits on every visit, and again when they change country.
+  // Drawn once the first part of the index is in and then kept, so the hero doesn't swap films under the reader.
+  const indexIn = v > 0 && getAllContent().length > 0
+  const spotlight = useMemo(
+    () => (indexIn ? pickSpotlight(getAllContent(), { n: 8, isLocal: (e) => isLocal(e, prefs.market) }) : []),
+    [indexIn, prefs.market],
+  )
   const top10 = useMemo(() => topRanked(10), [v])
   const fanFavourites = useMemo(() => mostVoted(20), [v])
-  const fresh = useMemo(() => newReleases(14).slice(6, 12), [v])
+  const fresh = useMemo(() => newReleases(6), [v])
   const gems = useMemo(() => hiddenGems(6), [v])
   const recent = useMemo(() => byIds(prefs.recentlyViewed), [prefs.recentlyViewed, v])
 
