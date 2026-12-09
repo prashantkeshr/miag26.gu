@@ -439,6 +439,8 @@ export interface Language {
 
 export interface UserPreferences {
   market: string
+  /** Set once the reader chooses a country; until then it is detected from the device */
+  marketPicked?: boolean
   language: string
   theme: 'light' | 'dark' | 'system'
   performanceMode: 'auto' | 'lite' | 'full'

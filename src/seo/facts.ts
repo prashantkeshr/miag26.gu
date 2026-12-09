@@ -82,10 +82,13 @@ export function releaseAnswer(c: Content, market = 'IN'): string | null {
   return s
 }
 
+/** ' in India', or nothing in the global mode (no country chosen or detected) */
+const inCountry = (market: string) => (market === 'GLOBAL' ? '' : ` in ${countryName(market)}`)
+
 export function filmSections(c: Content, market = 'IN'): Section[] {
   const out: Section[] = []
   const T = c.title
-  if (hasOffers(c.availability)) out.push({ id: 'watch', heading: `Where to watch ${T} online in ${countryName(market)}` })
+  if (hasOffers(c.availability)) out.push({ id: 'watch', heading: `Where to watch ${T} online${inCountry(market)}` })
   const lh = languagesHeading(T, c)
   if (lh) out.push({ id: 'languages', heading: lh })
   if (c.cast?.length || c.directors?.length) out.push({ id: 'cast', heading: `${T} cast and crew` })
@@ -120,7 +123,7 @@ export function seriesLead(s: Series): string {
 export function seriesSections(s: Series, market = 'IN'): Section[] {
   const out: Section[] = []
   const T = s.title
-  if (hasOffers(s.availability)) out.push({ id: 'watch', heading: `Where to watch ${T} online in ${countryName(market)}` })
+  if (hasOffers(s.availability)) out.push({ id: 'watch', heading: `Where to watch ${T} online${inCountry(market)}` })
   const lh = languagesHeading(T, s)
   if (lh) out.push({ id: 'languages', heading: lh })
   if (s.cast?.length || s.crew?.length) out.push({ id: 'cast', heading: `${T} cast and crew` })

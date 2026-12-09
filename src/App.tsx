@@ -5,6 +5,7 @@ import { Footer } from '@/components/layout/Footer'
 import { PosterCardSkeleton } from '@/components/content/PosterCard'
 import { loadSearchPart, loadMarkets, loadSeriesIndex, loadStreaming } from '@/services/dataLoader'
 import { setMarket, setStreamingHere } from '@/services/regional'
+import { GLOBAL } from '@/services/detectRegion'
 import { showingStatic, staticMode } from '@/app/staticHandoff'
 import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { initSearchEngine, extendSearchEngine, addSeries, markCatalogComplete } from '@/services/searchEngine'
@@ -64,7 +65,9 @@ function AppShell() {
   useEffect(() => {
     const m = prefs.market
     setMarket(m)
-    loadStreaming(m, 'all').then((p) => setStreamingHere(m, new Set(Object.values(p).flat())))
+    // the global mode has no country, so no streaming lift
+    if (m === GLOBAL) setStreamingHere(m, new Set())
+    else loadStreaming(m, 'all').then((p) => setStreamingHere(m, new Set(Object.values(p).flat())))
   }, [prefs.market])
 
   useEffect(() => {

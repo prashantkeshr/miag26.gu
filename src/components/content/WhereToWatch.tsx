@@ -2,6 +2,7 @@ import { ExternalLink } from 'lucide-react'
 import type { Offer, OfferType } from '@/types'
 import { tmdbImg } from '@/services/catalog'
 import { usePreferences } from '@/hooks/usePreferences'
+import { GLOBAL } from '@/services/detectRegion'
 
 const JUSTWATCH: Record<string, string> = { IN: 'in', US: 'us', GB: 'uk', JP: 'jp', KR: 'kr', AU: 'au' }
 export const MARKET_NAME: Record<string, string> = { IN: 'India', US: 'the US', GB: 'the UK', JP: 'Japan', KR: 'South Korea', AU: 'Australia' }
@@ -41,17 +42,22 @@ export function WhereToWatch({ title, availability }: { title: string; availabil
   const offers = availability?.[prefs.market] ?? []
   const elsewhere = Object.keys(availability ?? {}).filter((m) => m !== prefs.market && availability![m].length)
   const country = MARKET_NAME[prefs.market] ?? prefs.market
+  const isGlobal = prefs.market === GLOBAL
 
   if (!offers.length) {
     return (
       <div className="rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] p-6 flex flex-col sm:flex-row sm:items-center gap-5">
         <div className="flex-1">
-          <p className="font-semibold text-[16px]">No streaming, rental or purchase offers found in {country}</p>
+          <p className="font-semibold text-[16px]">
+            {isGlobal
+              ? (elsewhere.length ? 'Where it streams depends on your country' : 'No streaming, rental or purchase offers found')
+              : `No streaming, rental or purchase offers found in ${country}`}
+          </p>
           {elsewhere.length > 0 ? (
             <p className="text-[14px] text-[var(--dust)] mt-2 flex flex-wrap items-center gap-2">
               Available in
               {elsewhere.map((m) => (
-                <button key={m} className="chip !h-7 !text-[12.5px]" onClick={() => setPrefs({ market: m })}>{MARKET_NAME[m] ?? m}</button>
+                <button key={m} className="chip !h-7 !text-[12.5px]" onClick={() => setPrefs({ market: m, marketPicked: true })}>{MARKET_NAME[m] ?? m}</button>
               ))}
             </p>
           ) : (

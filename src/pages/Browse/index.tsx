@@ -13,6 +13,7 @@ import {
 } from '@/services/catalog'
 import { loadStreaming } from '@/services/dataLoader'
 import { region } from '@/services/regional'
+import { GLOBAL } from '@/services/detectRegion'
 import { usePreferences } from '@/hooks/usePreferences'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
 import { useCatalogVersion } from '@/hooks/useCatalogVersion'
@@ -65,6 +66,8 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
   const streamKey = `${prefs.market}:${kind}`
   useEffect(() => {
     let alive = true
+    // the global mode has no country to stream in, so there is no file to fetch
+    if (prefs.market === GLOBAL) { setStreaming({ key: streamKey, providers: {} }); return }
     setStreaming(null)
     loadStreaming(prefs.market, kind).then((providers) => { if (alive) setStreaming({ key: streamKey, providers }) })
     return () => { alive = false }
@@ -171,8 +174,10 @@ export function BrowsePage({ kind: routeKind }: { kind?: 'tv' }) {
           ))}
         </div>
       </FilterGroup>
-      <FilterGroup title={`Streaming in ${MARKET_NAME[prefs.market] ?? prefs.market}`}>
-        {streaming ? (
+      <FilterGroup title={prefs.market === GLOBAL ? 'Streaming' : `Streaming in ${MARKET_NAME[prefs.market] ?? prefs.market}`}>
+        {prefs.market === GLOBAL ? (
+          <p className="text-[13.5px] text-[var(--dust)]">Streaming services differ by country. Pick your country in the header to filter by service.</p>
+        ) : streaming ? (
           providerNames.length ? (
             <div className="flex flex-wrap gap-2">
               {providerNames.slice(0, 16).map((p) => (

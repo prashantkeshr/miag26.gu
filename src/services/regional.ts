@@ -15,7 +15,7 @@ export const REGIONS: Record<string, Region> = {
   US: { name: 'the US', adjective: 'American', country: 'US', languages: [] },
 }
 
-let market = 'IN'
+let market = 'GLOBAL'
 /** Film and series ids streaming (subscription, free or with ads) in the reader's country */
 let streamingHere: Set<string> | null = null
 const listeners = new Set<() => void>()

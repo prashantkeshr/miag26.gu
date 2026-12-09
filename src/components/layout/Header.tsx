@@ -6,6 +6,7 @@ import { Logo } from '@/components/layout/Logo'
 import { usePreferences } from '@/hooks/usePreferences'
 import { DECADES, GENRE_ORDER, MOODS, genreLabel } from '@/services/catalog'
 import type { Market } from '@/types'
+import { GLOBAL } from '@/services/detectRegion'
 
 const FLAGS: Record<string, string> = { IN: '🇮🇳', US: '🇺🇸', GB: '🇬🇧', JP: '🇯🇵', KR: '🇰🇷', AU: '🇦🇺' }
 
@@ -64,6 +65,7 @@ function MegaMenu({ onClose }: { onClose: () => void }) {
 export function Header({ markets }: { markets: Market[] }) {
   const { pathname, search } = useLocation()
   const { prefs, setPrefs } = usePreferences()
+  const isGlobal = prefs.market === GLOBAL
   const [scrolled, setScrolled] = useState(false)
   const [menu, setMenu] = useState(false)
   const [mobileSearch, setMobileSearch] = useState(false)
@@ -129,18 +131,18 @@ export function Header({ markets }: { markets: Market[] }) {
         </Link>
 
         <div className="relative hidden sm:block">
-          <button onClick={() => setMarketOpen((v) => !v)} className={`${iconBtn} inline-flex`} aria-expanded={marketOpen} aria-label={`Country: ${prefs.market}`}>
-            <Globe size={17} /> <span className="tabular">{prefs.market}</span>
+          <button onClick={() => setMarketOpen((v) => !v)} className={`${iconBtn} inline-flex`} aria-expanded={marketOpen} aria-label={`Country: ${isGlobal ? "Global" : prefs.market}`}>
+            <Globe size={17} /> <span className="tabular">{isGlobal ? "Global" : prefs.market}</span>
           </button>
           {marketOpen && (
             <div className="pop-enter absolute right-0 top-full mt-2 w-56 p-1.5 rounded-[var(--r-panel)] border border-[var(--line)] bg-[var(--screen)] text-[var(--light)] shadow-[0_24px_60px_rgba(0,0,0,0.5)]" role="menu">
               <p className="px-3 py-2 text-[12px] text-[var(--dust)]">Show streaming options for</p>
-              {markets.map((m) => (
+              {[{ id: GLOBAL, name: "Global (no country)" }, ...markets].map((m) => (
                 <button
                   key={m.id}
                   role="menuitemradio"
                   aria-checked={prefs.market === m.id}
-                  onClick={() => { setPrefs({ market: m.id }); setMarketOpen(false) }}
+                  onClick={() => { setPrefs({ market: m.id, marketPicked: true }); setMarketOpen(false) }}
                   className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[14px] text-left transition-colors hover:bg-[var(--seat)] ${prefs.market === m.id ? 'text-[var(--tungsten)] font-semibold' : ''}`}
                 >
                   <span>{FLAGS[m.id] ?? '🌐'}</span> {m.name}

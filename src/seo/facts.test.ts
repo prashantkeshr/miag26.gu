@@ -86,3 +86,8 @@ test('leads count one episode and pick a/an by sound', () => {
   assert.equal(film('ur'), 'Untitled is an Urdu film.')
   assert.equal(film('en'), 'Untitled is an English film.')
 })
+
+test('in the global mode the where-to-watch question names no country', () => {
+  const watch = filmSections(rrr, 'GLOBAL').find((s) => s.id === 'watch')
+  assert.equal(watch?.heading, 'Where to watch RRR online')
+})

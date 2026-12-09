@@ -1,10 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { UserPreferences } from '@/types'
+import { GLOBAL, deviceSettings, startingMarket } from '@/services/detectRegion'
 
 const KEY = 'movi_prefs'
 
 const DEFAULTS: UserPreferences = {
-  market: 'IN',
+  market: GLOBAL,
   language: 'en',
   theme: 'dark',
   performanceMode: 'auto',
@@ -15,12 +16,13 @@ const DEFAULTS: UserPreferences = {
 }
 
 function load(): UserPreferences {
+  let saved: Partial<UserPreferences> | null = null
   try {
     const raw = localStorage.getItem(KEY)
-    return raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<UserPreferences>) } : DEFAULTS
-  } catch {
-    return DEFAULTS
-  }
+    saved = raw ? (JSON.parse(raw) as Partial<UserPreferences>) : null
+  } catch { /* storage blocked or corrupt: start fresh */ }
+  // The country comes from the reader's own pick, else from the device's time zone and languages
+  return { ...DEFAULTS, ...saved, market: startingMarket(saved, deviceSettings()) }
 }
 
 let state = load()
