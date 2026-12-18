@@ -1,4 +1,4 @@
-// GitHub Pages sites must stay under 1 GB. The data already takes most of it; pages get what is left.
+// GitHub Pages sites must stay under 1 GB. The JSON is on its own site (data.movi.guru), so this budget is for pages.
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 

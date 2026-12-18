@@ -3,8 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-  # Pushes to `data` can't start this workflow (it isn't on that branch), so a daily run picks up
-  # data-only rebuilds; "Run workflow" in the Actions tab does it at once
+  # Data updates go to the movi-data repo (served at data.movi.guru) and can't start this workflow,
+  # so a daily run rebuilds the pages from the latest data; "Run workflow" in the Actions tab does it at once
   schedule:
     - cron: '30 21 * * *'   # 03:00 IST
   workflow_dispatch:
@@ -27,23 +27,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      # The site's JSON lives on the `data` branch (one commit, replaced on every rebuild by
-      # scripts/publish-data.mjs) so main's history stays small
+      # The site's JSON lives in the movi-data repo (replaced on every rebuild by scripts/publish-data.mjs);
+      # the prerender reads it to write the pages, and it is not shipped with this site
       - name: Checkout data
         uses: actions/checkout@v4
         with:
-          ref: data
+          repository: prashantkeshr/movi-data
+          ref: main
           path: public/data
 
       - name: Keep git metadata out of the site
         run: rm -rf public/data/.git
 
-      # The daily run only pings search engines when the data was rebuilt since the live site
+      # The daily run only pings search engines when the data was rebuilt since the live pages were
+      # (data-version.txt holds the build date of the data the live pages were written from)
       - name: Compare the data build date with the live site
         id: data_date
         run: |
           new=$(node -p "require('./public/data/manifest.json').generatedAt")
-          live=$(curl -fsS https://movi.guru/data/manifest.json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).generatedAt" || echo none)
+          live=$(curl -fsS https://movi.guru/data-version.txt || echo none)
           echo "data: $new, live: $live"
           if [ "$new" != "$live" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
 

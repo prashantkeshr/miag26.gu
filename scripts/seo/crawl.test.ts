@@ -15,7 +15,7 @@ test('llms.txt opens with the site name and a summary', () => {
 
 test('llms.txt lists key pages, URL patterns, data and policies as absolute links', () => {
   for (const h of ['## Key pages', '## URL patterns', '## Data', '## Policies']) assert.ok(txt.includes(h), h)
-  for (const u of ['https://movi.guru/language/telugu', 'https://movi.guru/hindi-dubbed', 'https://movi.guru/streaming/netflix-india', 'https://movi.guru/top', 'https://movi.guru/data/manifest.json', 'https://movi.guru/developers'])
+  for (const u of ['https://movi.guru/language/telugu', 'https://movi.guru/hindi-dubbed', 'https://movi.guru/streaming/netflix-india', 'https://movi.guru/top', 'https://data.movi.guru/manifest.json', 'https://movi.guru/developers'])
     assert.ok(txt.includes(`(${u})`), u)
   for (const p of LEGAL_PAGES) assert.ok(txt.includes(`(https://movi.guru${p.path})`), p.path)
 })

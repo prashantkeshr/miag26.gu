@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { Hub } from '../../src/seo/hubs.ts'
 import { CONTACT, LEGAL_PAGES } from '../../src/seo/legal.ts'
 import { SITE } from '../../src/seo/jsonld.ts'
+import { DATA_SITE } from '../../src/seo/paths.ts'
 
 const link = (label: string, path: string, note = '') => `- [${label}](${SITE}${path})${note ? `: ${note}` : ''}`
 
@@ -55,7 +56,7 @@ export function llmsTxt({ dataDate, hubs, counts, pages }: LlmsInput): string {
     '## Data',
     '',
     link('Developer data', '/developers', 'the static JSON files behind the site, free to use with attribution'),
-    link('Dataset manifest', '/data/manifest.json', 'counts and build date'),
+    `- [Dataset manifest](${DATA_SITE}/manifest.json): counts and build date`,
     link('Sitemap index', '/sitemap.xml'),
     '',
     '## Policies',

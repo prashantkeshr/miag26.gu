@@ -1,25 +1,26 @@
 import { useState } from 'react'
 import { Code, Database, FileJson, Globe, Zap, ChevronRight, Copy, Check } from 'lucide-react'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { DATA_BASE } from '@/services/dataLoader'
 
 const ENDPOINTS = [
-  { method: 'GET', path: '/data/manifest.json', desc: 'Dataset counts and build date' },
-  { method: 'GET', path: '/data/content/003056.json', desc: 'Films by shard: the first six digits of a MOV- id (MOV-00305635 is in 003056)' },
-  { method: 'GET', path: '/data/people/138.json', desc: 'People by shard: the last three digits of their id (nm0000138 is in 138)' },
-  { method: 'GET', path: '/data/collections/index.json', desc: 'Film series, parts in release order' },
-  { method: 'GET', path: '/data/v1/providers/index.json', desc: 'Streaming providers' },
-  { method: 'GET', path: '/data/v1/markets/index.json', desc: 'Supported countries' },
-  { method: 'GET', path: '/data/search/core.json', desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes, language, countries]' },
-  { method: 'GET', path: '/data/search/rest.json', desc: 'Search index, the other 42,000 films (same row format)' },
-  { method: 'GET', path: '/data/search/aka.json', desc: 'Original titles that differ from the English one. Rows are [id number, original title]' },
-  { method: 'GET', path: '/data/search/people.json', desc: 'The 20,000 most-credited people. Rows are [id, name, photo, films, best-known film]' },
-  { method: 'GET', path: '/data/search/streaming-IN.json', desc: 'Provider → film id numbers streaming in a country (IN, US, GB, JP, KR, AU)' },
-  { method: 'GET', path: '/data/people-bio/138.json', desc: 'Biographies and dates, same shards as people' },
-  { method: 'GET', path: '/data/search/tv.json', desc: 'The 10,000 most-voted TV series. Rows are [TMDB id, title, first year, poster, genre bitmask, rating, votes, language, countries, last year, seasons, limited (1/0), original title]' },
-  { method: 'GET', path: '/data/tv/399.json', desc: 'TV series by shard: the last three digits of the TMDB id (TV-1399 is in 399). Cast, crew, seasons, trailers, where to watch' },
-  { method: 'GET', path: '/data/tv-seasons/1399.json', desc: 'Every season and episode of one series. Episodes are [number, name, air date, runtime, rating, votes, still, overview]' },
-  { method: 'GET', path: '/data/search/tv-streaming-IN.json', desc: 'Provider → series TMDB ids streaming in a country' },
-  { method: 'GET', path: '/data/people-tv/138.json', desc: 'Series credits per person, same shards as people. Credits are [TMDB series id, role, character or job, episodes]' },
+  { method: 'GET', path: `${DATA_BASE}/manifest.json`, desc: 'Dataset counts and build date' },
+  { method: 'GET', path: `${DATA_BASE}/content/003056.json`, desc: 'Films by shard: the first six digits of a MOV- id (MOV-00305635 is in 003056)' },
+  { method: 'GET', path: `${DATA_BASE}/people/138.json`, desc: 'People by shard: the last three digits of their id (nm0000138 is in 138)' },
+  { method: 'GET', path: `${DATA_BASE}/collections/index.json`, desc: 'Film series, parts in release order' },
+  { method: 'GET', path: `${DATA_BASE}/v1/providers/index.json`, desc: 'Streaming providers' },
+  { method: 'GET', path: `${DATA_BASE}/v1/markets/index.json`, desc: 'Supported countries' },
+  { method: 'GET', path: `${DATA_BASE}/search/core.json`, desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes, language, countries]' },
+  { method: 'GET', path: `${DATA_BASE}/search/rest.json`, desc: 'Search index, the other 42,000 films (same row format)' },
+  { method: 'GET', path: `${DATA_BASE}/search/aka.json`, desc: 'Original titles that differ from the English one. Rows are [id number, original title]' },
+  { method: 'GET', path: `${DATA_BASE}/search/people.json`, desc: 'The 20,000 most-credited people. Rows are [id, name, photo, films, best-known film]' },
+  { method: 'GET', path: `${DATA_BASE}/search/streaming-IN.json`, desc: 'Provider → film id numbers streaming in a country (IN, US, GB, JP, KR, AU)' },
+  { method: 'GET', path: `${DATA_BASE}/people-bio/138.json`, desc: 'Biographies and dates, same shards as people' },
+  { method: 'GET', path: `${DATA_BASE}/search/tv.json`, desc: 'The 10,000 most-voted TV series. Rows are [TMDB id, title, first year, poster, genre bitmask, rating, votes, language, countries, last year, seasons, limited (1/0), original title]' },
+  { method: 'GET', path: `${DATA_BASE}/tv/399.json`, desc: 'TV series by shard: the last three digits of the TMDB id (TV-1399 is in 399). Cast, crew, seasons, trailers, where to watch' },
+  { method: 'GET', path: `${DATA_BASE}/tv-seasons/1399.json`, desc: 'Every season and episode of one series. Episodes are [number, name, air date, runtime, rating, votes, still, overview]' },
+  { method: 'GET', path: `${DATA_BASE}/search/tv-streaming-IN.json`, desc: 'Provider → series TMDB ids streaming in a country' },
+  { method: 'GET', path: `${DATA_BASE}/people-tv/138.json`, desc: 'Series credits per person, same shards as people. Credits are [TMDB series id, role, character or job, episodes]' },
 ]
 
 const QUICK_START = `// A film lives in the shard named by the first six digits of its id

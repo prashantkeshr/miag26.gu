@@ -1,7 +1,7 @@
 // Post-build: write a real HTML page for each route worth indexing, inside a size budget, then the sitemaps.
 // GitHub Pages serves /movie/X from movie/X.html with HTTP 200; everything else falls back to 404.html (the app).
 // Run: node scripts/seo/prerender.ts  (Node 24 runs TypeScript directly)
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { SearchIndexEntry } from '../../src/types/index.ts'
 import { buildHubs, hubEntries, hubIds, type Hub } from '../../src/seo/hubs.ts'
@@ -21,7 +21,8 @@ import { listedFirst } from './order.ts'
 import { llmsTxt, securityTxt } from './crawl.ts'
 
 const DIST = 'dist'
-const DATA = join(DIST, 'data')
+// The JSON is served by its own site (data.movi.guru), so it is read from public/ and kept out of dist/
+const DATA = join('public', 'data')
 const LIMIT = 960_000_000
 const MAX_COLLECTIONS = 600
 const RELATED = 18 // the app's "More like this" rail shows 18
@@ -31,7 +32,7 @@ const LISTED_SERIES = 50
 /** Share of the space left after the fixed pages and hubs; a group's unspent share passes to the next */
 const SHARES = { films: 0.62, series: 0.22, collections: 0.03, people: 0.13 }
 /** Kept free for folder copies, sitemaps, llms.txt and security.txt, which are written last */
-const RESERVE = 4_000_000
+const RESERVE = 12_000_000 // ~100,000 URLs make about 8.5 MB of sitemaps
 
 const started = Date.now()
 const shell = readFileSync(join(DIST, 'index.html'), 'utf8')
@@ -43,6 +44,7 @@ const asOf = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', y
 
 // The shell itself is the SPA fallback; keep a pristine copy before index.html is replaced by the home page
 writeFileSync(join(DIST, '404.html'), shell)
+rmSync(join(DIST, 'data'), { recursive: true, force: true })
 const budget = new Budget(LIMIT, dirSize(DIST))
 const written: Record<string, string[]> = {}
 
@@ -232,6 +234,10 @@ const expires = new Date(Date.now() + 365 * 86_400_000).toISOString().replace(/\
 const security = securityTxt(expires)
 writeFileSync(join(DIST, '.well-known', 'security.txt'), security)
 budget.add('crawl files', Buffer.byteLength(security))
+// The data build these pages were written from; the deploy compares it with the latest data
+const version = `${manifest.generatedAt ?? ''}\n`
+writeFileSync(join(DIST, 'data-version.txt'), version)
+budget.add('crawl files', Buffer.byteLength(version))
 console.log(`prerender: ${Object.values(written).reduce((n, x) => n + x.length, 0)} indexable pages in ${((Date.now() - started) / 1000).toFixed(1)} s`)
 console.log(budget.report())
 console.log(`  sitemaps: sitemap.xml → ${files.join(', ')}`)

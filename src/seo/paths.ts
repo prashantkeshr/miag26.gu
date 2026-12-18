@@ -3,6 +3,9 @@ import { genreLabel, languageName, slugify } from './text.ts'
 
 export type HubKind = 'movie' | 'tv'
 
+/** The data site (repo movi-data on GitHub Pages): the JSON the app loads, kept apart so this site's 1 GB is for pages */
+export const DATA_SITE = 'https://data.movi.guru'
+
 /** Country part of streaming hub URLs: /streaming/netflix-india */
 export const MARKET_SLUG: Record<string, string> = { IN: 'india', US: 'us', GB: 'uk', AU: 'australia', JP: 'japan', KR: 'korea' }
 

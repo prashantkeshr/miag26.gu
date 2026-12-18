@@ -15,7 +15,11 @@ import type {
 } from '@/types'
 import { filmRows, seriesRows, streamingIds, type CompactIndex, type CompactSeriesIndex } from '@/seo/rows'
 
-const BASE = '/data'
+import { DATA_SITE } from '@/seo/paths'
+
+/** The JSON lives on its own site in production (data.movi.guru); the dev server serves public/data */
+export const DATA_BASE = import.meta.env.DEV ? '/data' : DATA_SITE
+const BASE = DATA_BASE
 const cache = new Map<string, Promise<unknown>>()
 
 /** Fetch JSON once per path; concurrent callers share the same request. Failed requests aren't cached. */

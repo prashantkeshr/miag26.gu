@@ -8,7 +8,7 @@ import type { Plugin } from 'vite'
 // Build only: the dev server's hot reload needs inline scripts.
 export const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https://image.tmdb.org https://i.ytimg.com", "font-src 'self'", "connect-src 'self'",
+  "img-src 'self' data: https://image.tmdb.org https://i.ytimg.com", "font-src 'self'", "connect-src 'self' https://data.movi.guru",
   'frame-src https://www.youtube-nocookie.com', "base-uri 'self'", "form-action 'self'", "object-src 'none'", 'upgrade-insecure-requests',
 ].join('; ')
 
