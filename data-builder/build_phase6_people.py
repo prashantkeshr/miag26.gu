@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 CONTENT_DIR = HERE.parent / 'public' / 'data' / 'content'
-CACHE_ROOT = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder/cache')
+CACHE_ROOT = Path('S:/Projects/Claude project/movie-data-builder/cache')
 OUT_DIR = CACHE_ROOT / 'tmdb_people'
 _BACKOFF = [5, 10, 20, 40, 80]
 

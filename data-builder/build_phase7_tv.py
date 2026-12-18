@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 csv.field_size_limit(min(sys.maxsize, 2147483647))
 
 HERE = Path(__file__).parent
-CACHE = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder/cache')
+CACHE = Path('S:/Projects/Claude project/movie-data-builder/cache')
 LIST_FILE = CACHE / 'tv_imdb.json'
 FIND_FILE = CACHE / 'tmdb_tv_find.json'
 DETAILS_DIR = CACHE / 'tmdb_tv'

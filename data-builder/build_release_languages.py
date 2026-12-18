@@ -29,7 +29,7 @@ csv.field_size_limit(min(sys.maxsize, 2147483647))
 
 HERE = Path(__file__).parent
 CONTENT_DIR = HERE.parent / 'public' / 'data' / 'content'
-OUT = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder/cache/release_languages.json')
+OUT = Path('S:/Projects/Claude project/movie-data-builder/cache/release_languages.json')
 MARKETS = {'IN', 'US', 'GB', 'JP', 'KR', 'AU'}
 NULL = '\\N'
 # Languages IMDb bulk-generated untyped titles in (millions of rows each): only typed rows are evidence

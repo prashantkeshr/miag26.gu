@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
 CONTENT_DIR = HERE.parent / 'public' / 'data' / 'content'
-CACHE_DIR = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder/cache/tmdb_credits')
+CACHE_DIR = Path('S:/Projects/Claude project/movie-data-builder/cache/tmdb_credits')
 CREW_JOBS = {'Director', 'Screenplay', 'Writer', 'Story', 'Novel', 'Author', 'Original Music Composer', 'Director of Photography'}
 _BACKOFF = [5, 10, 20, 40, 80]
 

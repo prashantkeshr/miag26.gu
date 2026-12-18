@@ -36,7 +36,7 @@ YOUTUBE_API = 'https://www.googleapis.com/youtube/v3/search'
 _BACKOFF = [5, 10, 20, 40, 80]
 
 
-BUILDER_DATA_ROOT = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder')
+BUILDER_DATA_ROOT = Path('S:/Projects/Claude project/movie-data-builder')
 
 
 def load_settings():

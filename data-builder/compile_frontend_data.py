@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 BUILDER_ROOT    = Path(__file__).parent
 MOVI_DATA       = BUILDER_ROOT.parent / 'public' / 'data'
-_ORIG_BUILDER   = Path('C:/Users/prash/OneDrive/Projects/Claude project/movie-data-builder')
+_ORIG_BUILDER   = Path('S:/Projects/Claude project/movie-data-builder')
 OUTPUT_DIR      = _ORIG_BUILDER / 'output'
 
 # ─── Lookup tables ────────────────────────────────────────────────────────────
