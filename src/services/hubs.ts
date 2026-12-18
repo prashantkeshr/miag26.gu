@@ -2,7 +2,7 @@
 // once the whole catalogue is in, so the app shows the same 100 titles as the static page.
 import type { SearchIndexEntry } from '@/types'
 import { buildHubs, hubEntries, hubIds, type Hub, type StreamingIds } from '@/seo/hubs'
-import { MARKET_SLUG } from '@/seo/paths'
+import { hubMarket } from '@/seo/paths'
 import { catalogComplete, getAllContent, getAllSeries } from '@/services/searchEngine'
 import { loadStreaming } from '@/services/dataLoader'
 
@@ -26,18 +26,10 @@ async function hubSet(markets: string[]): Promise<HubSet> {
   return built.get(key)!
 }
 
-const MARKET_BY_SLUG = Object.fromEntries(Object.entries(MARKET_SLUG).map(([m, s]) => [s, m]))
-
-/** The market a streaming hub path belongs to: /streaming/netflix-india → IN */
-function marketOf(path: string): string | undefined {
-  if (!path.includes('/streaming/')) return undefined
-  return MARKET_BY_SLUG[path.slice(path.lastIndexOf('-') + 1)]
-}
-
 export interface HubView { hub: Hub; entries: SearchIndexEntry[]; related: Hub[] }
 
 export async function findHub(path: string): Promise<HubView | undefined> {
-  const m = marketOf(path)
+  const m = hubMarket(path)
   const set = await hubSet(m ? [m] : [])
   const hub = set.byPath.get(path)
   if (!hub) return undefined

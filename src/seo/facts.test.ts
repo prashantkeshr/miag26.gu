@@ -71,6 +71,14 @@ test('hubLinks only links hubs that exist', () => {
   assert.deepEqual(hubLinks(bare, hubs), [])
 })
 
+test('hubLinks links the language-by-year and language-on-service lists', () => {
+  const hubs = new Set(['/language/telugu', '/language/telugu/2022', '/streaming/netflix-india', '/streaming/netflix-india/telugu'])
+  const links = hubLinks(rrr, hubs)
+  assert.deepEqual(links.map((l) => l.href), ['/language/telugu', '/language/telugu/2022', '/streaming/netflix-india/telugu', '/streaming/netflix-india'])
+  assert.equal(links[1].label, 'Best Telugu movies of 2022')
+  assert.equal(links[2].label, 'Best Telugu movies on Netflix India')
+})
+
 test('hubLinks puts the genre-in-language list right after the language list', () => {
   const hubs = new Set(['/language/telugu', '/genre/action/telugu', '/genre/action'])
   const links = hubLinks(rrr, hubs)

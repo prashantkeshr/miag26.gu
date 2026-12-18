@@ -2,7 +2,7 @@
 // Every function omits what the data can't support; nothing here says "not available".
 import type { Content, Offer, PersonRecord, SearchIndexEntry, Series } from '../types/index.ts'
 import { countryName, formatMoney, formatVotes, genreLabel, languageName } from './text.ts'
-import { genreHubPath, languageHubPath, streamingHubPath, yearHubPath } from './paths.ts'
+import { genreHubPath, languageHubPath, languageYearHubPath, streamingHubPath, yearHubPath } from './paths.ts'
 
 export type SectionId = 'watch' | 'languages' | 'cast' | 'money' | 'release' | 'similar' | 'seasons'
 export interface Section { id: SectionId; heading: string }
@@ -142,11 +142,14 @@ const STREAM_TYPES = new Set(['subscription', 'free', 'ad_supported'])
 export function hubLinks(c: Content, hubPaths: Set<string>): { href: string; label: string }[] {
   const out: { href: string; label: string }[] = []
   const add = (href: string, label: string) => { if (hubPaths.has(href) && !out.some((l) => l.href === href)) out.push({ href, label }) }
-  if (c.languages?.[0]) add(languageHubPath(c.languages[0]), `Best ${languageName(c.languages[0])} movies`)
   const lang = c.languages?.[0]
+  if (lang) add(languageHubPath(lang), `Best ${languageName(lang)} movies`)
+  if (lang && c.year) add(languageYearHubPath(lang, c.year), `Best ${languageName(lang)} movies of ${c.year}`)
+  const streams = (c.availability?.IN ?? []).filter((o) => STREAM_TYPES.has(o.t))
+  if (lang) for (const o of streams) add(streamingHubPath(o.p, 'IN', 'movie', lang), `Best ${languageName(lang)} movies on ${o.p} India`)
   if (lang) for (const g of c.genres ?? []) add(genreHubPath(g, 'movie', lang), `Best ${languageName(lang)} ${genreLabel(g).toLowerCase()} movies`)
   for (const g of c.genres ?? []) add(genreHubPath(g), `Best ${genreLabel(g).toLowerCase()} movies`)
   if (c.year) add(yearHubPath(c.year), `Best movies of ${c.year}`)
-  for (const o of c.availability?.IN ?? []) if (STREAM_TYPES.has(o.t)) add(streamingHubPath(o.p, 'IN'), `Best movies on ${o.p} India`)
+  for (const o of streams) add(streamingHubPath(o.p, 'IN'), `Best movies on ${o.p} India`)
   return out
 }

@@ -115,11 +115,13 @@ function AppShell() {
             <Route path="/collections" element={needsIndex(<CollectionsPage />)} />
             <Route path="/developers" element={<DevelopersPage />} />
             <Route path="/language/:slug" element={<HubPage />} />
+            <Route path="/language/:slug/:y" element={<HubPage />} />
             <Route path="/genre/:slug" element={<HubPage />} />
             <Route path="/genre/:slug/:lang" element={<HubPage />} />
             <Route path="/year/:y" element={<HubPage />} />
             <Route path="/decade/:d" element={<HubPage />} />
             <Route path="/streaming/:slug" element={<HubPage />} />
+            <Route path="/streaming/:slug/:lang" element={<HubPage />} />
             <Route path="/tv/language/:slug" element={<HubPage />} />
             <Route path="/tv/genre/:slug" element={<HubPage />} />
             <Route path="/tv/streaming/:slug" element={<HubPage />} />

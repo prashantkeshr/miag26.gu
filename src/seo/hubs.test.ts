@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildHubs, hubEntries, hubIds, type StreamingIds } from './hubs.ts'
 import { entry } from './fixtures.ts'
+import { hubMarket } from './paths.ts'
 
 const telugu = Array.from({ length: 30 }, (_, i) =>
   entry(`MOV-${String(i).padStart(8, '0')}`, { language: 'te', year: 2022, rating: 6 + (i % 10) / 5, popularity: 1000 + i * 500, genres: ['Action'] }))
@@ -38,6 +39,25 @@ test('dubbed, genre, year and decade hubs', () => {
   assert.match(hub.intro, /30/)
   assert.ok(hub.related.every((r) => paths.has(r)))
   assert.ok(hub.related.length <= 8)
+})
+
+test('language by year and language by service hubs for Indian languages', () => {
+  const year = hubs.find((h) => h.path === '/language/telugu/2022')!
+  assert.equal(year.h1, 'Best Telugu movies of 2022')
+  assert.equal(hubEntries(year, films).length, 30)
+  const svc = hubs.find((h) => h.path === '/streaming/disney-plus-hotstar-india/telugu')!
+  assert.equal(svc.h1, 'Best Telugu movies on Disney+ Hotstar India')
+  assert.equal(hubEntries(svc, films, hubIds(svc, streaming)).length, 30)
+  assert.ok(!paths.has('/language/telugu/2021'), 'no hub without 20 titles')
+  const lastYear = buildHubs({ films, series: [], streaming, currentYear: 2023 }).find((h) => h.path === '/language/telugu')!
+  assert.ok(lastYear.related.includes('/language/telugu/2022'), 'the language list links its recent years')
+})
+
+test('the market of a streaming hub path, with or without a language', () => {
+  assert.equal(hubMarket('/streaming/netflix-india'), 'IN')
+  assert.equal(hubMarket('/streaming/netflix-india/tamil'), 'IN')
+  assert.equal(hubMarket('/tv/streaming/prime-video-uk'), 'GB')
+  assert.equal(hubMarket('/language/telugu/2024'), undefined)
 })
 
 test('hubEntries ranks by weighted score, at most 100, the same on every call', () => {

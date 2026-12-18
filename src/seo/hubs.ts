@@ -4,7 +4,7 @@ import type { SearchIndexEntry } from '../types/index.ts'
 import { countryName, GENRE_ORDER, genreLabel, languageName } from './text.ts'
 import { meanRating, weightedScore } from './rank.ts'
 import {
-  decadeHubPath, dubbedHubPath, genreHubPath, languageHubPath, streamingHubPath, yearHubPath, type HubKind,
+  decadeHubPath, dubbedHubPath, genreHubPath, languageHubPath, languageYearHubPath, streamingHubPath, yearHubPath, type HubKind,
 } from './paths.ts'
 
 export { MARKET_SLUG } from './paths.ts'
@@ -32,6 +32,10 @@ export const HUB_LANGUAGES = ['hi', 'ta', 'te', 'ml', 'kn', 'bn', 'mr', 'pa', 'g
 export const DUB_LANGUAGES = ['hi', 'ta', 'te', 'ml', 'kn']
 const INDIAN = ['hi', 'ta', 'te', 'ml', 'kn']
 const GENRE_X_LANGUAGE = ['Action', 'Comedy', 'Drama', 'Thriller', 'Romance', 'Crime', 'Horror', 'Family']
+/** Language-by-year lists go back this far (older years rarely reach 20 titles in one language) */
+const LANGUAGE_YEARS_FROM = 1990
+/** Language-by-service lists are built for this market only */
+const LANGUAGE_SERVICE_MARKET = 'IN'
 
 function matches(e: SearchIndexEntry, f: HubFilter, ids?: Set<string>): boolean {
   if (f.language && e.language !== f.language) return false
@@ -77,11 +81,18 @@ function countTitles(films: SearchIndexEntry[], series: SearchIndexEntry[], stre
         for (const g of new Set(e.genres ?? [])) if (GENRE_X_LANGUAGE.includes(g)) bump(genreHubPath(g, 'movie', e.language))
       }
       if (e.year) { bump(yearHubPath(e.year)); bump(decadeHubPath(Math.floor(e.year / 10) * 10)) }
+      if (e.year && e.language && INDIAN.includes(e.language)) bump(languageYearHubPath(e.language, e.year))
     }
     const ids = new Set(pool.map((e) => e.id))
     for (const [market, byKind] of Object.entries(streaming)) {
       for (const [p, list] of Object.entries(byKind[kind] ?? {})) {
         counts.set(streamingHubPath(p, market, kind), new Set(list.filter((id) => ids.has(id))).size)
+        if (kind !== 'movie' || market !== LANGUAGE_SERVICE_MARKET) continue
+        const langOf = new Map(pool.map((e) => [e.id, e.language]))
+        for (const id of new Set(list)) {
+          const l = langOf.get(id)
+          if (l && INDIAN.includes(l)) bump(streamingHubPath(p, market, kind, l))
+        }
       }
     }
   }
@@ -99,7 +110,9 @@ export function buildHubs(input: { films: SearchIndexEntry[]; series: SearchInde
     for (const l of HUB_LANGUAGES) {
       add({ path: languageHubPath(l, kind), h1: `Best ${languageName(l)} ${noun}`, subject: `${languageName(l)} ${things}`,
         filter: { kind, language: l },
-        siblings: () => [...GENRE_X_LANGUAGE.map((g) => genreHubPath(g, kind, l)), ...(kind === 'movie' ? [dubbedHubPath(l)] : []),
+        siblings: () => [...(kind === 'movie' ? [dubbedHubPath(l)] : []),
+          ...(kind === 'movie' && INDIAN.includes(l) ? Array.from({ length: 3 }, (_, i) => languageYearHubPath(l, currentYear - i)) : []),
+          ...GENRE_X_LANGUAGE.map((g) => genreHubPath(g, kind, l)),
           ...INDIAN.filter((x) => x !== l).map((x) => languageHubPath(x, kind))] })
     }
     for (const g of GENRE_ORDER) {
@@ -128,6 +141,24 @@ export function buildHubs(input: { films: SearchIndexEntry[]; series: SearchInde
       add({ path: genreHubPath(g, 'movie', l), h1: `Best ${languageName(l)} ${label} movies`, subject: `${languageName(l)} ${label} films`,
         filter: { kind: 'movie', genre: g, language: l },
         siblings: () => [languageHubPath(l), genreHubPath(g), ...GENRE_X_LANGUAGE.filter((x) => x !== g).map((x) => genreHubPath(x, 'movie', l))] })
+    }
+  }
+  for (const l of INDIAN) {
+    for (let y = currentYear; y >= LANGUAGE_YEARS_FROM; y--) {
+      add({ path: languageYearHubPath(l, y), h1: `Best ${languageName(l)} movies of ${y}`, subject: `${languageName(l)} films of ${y}`,
+        filter: { kind: 'movie', language: l, year: y },
+        siblings: () => [languageYearHubPath(l, y - 1), languageYearHubPath(l, y + 1), languageHubPath(l), yearHubPath(y),
+          ...INDIAN.filter((x) => x !== l).map((x) => languageYearHubPath(x, y))] })
+    }
+    const providers = Object.keys(streaming[LANGUAGE_SERVICE_MARKET]?.movie ?? {})
+    for (const p of providers) {
+      add({ path: streamingHubPath(p, LANGUAGE_SERVICE_MARKET, 'movie', l),
+        h1: `Best ${languageName(l)} movies on ${p} ${countryName(LANGUAGE_SERVICE_MARKET)}`,
+        subject: `${languageName(l)} films streaming on ${p} in ${countryName(LANGUAGE_SERVICE_MARKET)}`,
+        filter: { kind: 'movie', provider: p, market: LANGUAGE_SERVICE_MARKET, language: l },
+        siblings: () => [streamingHubPath(p, LANGUAGE_SERVICE_MARKET), languageHubPath(l),
+          ...providers.filter((x) => x !== p).map((x) => streamingHubPath(x, LANGUAGE_SERVICE_MARKET, 'movie', l)),
+          ...INDIAN.filter((x) => x !== l).map((x) => streamingHubPath(p, LANGUAGE_SERVICE_MARKET, 'movie', x))] })
     }
   }
   for (let y = currentYear; y >= 1950; y--) {

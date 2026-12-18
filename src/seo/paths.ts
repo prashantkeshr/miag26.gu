@@ -13,13 +13,23 @@ const memo = new Map<string, string>()
 const slug = (s: string) => memo.get(s) ?? (memo.set(s, slugify(s)), memo.get(s)!)
 
 export const languageHubPath = (code: string, kind: HubKind = 'movie') => `${prefix(kind)}/language/${slug(languageName(code))}`
+/** /language/telugu/2024 */
+export const languageYearHubPath = (code: string, year: number) => `${languageHubPath(code)}/${year}`
 export const dubbedHubPath = (code: string) => `/${slug(languageName(code))}-dubbed`
 export const genreHubPath = (genre: string, kind: HubKind = 'movie', lang?: string) =>
   `${prefix(kind)}/genre/${slug(genreLabel(genre))}${lang ? `/${slug(languageName(lang))}` : ''}`
 export const yearHubPath = (year: number) => `/year/${year}`
 export const decadeHubPath = (decade: number) => `/decade/${decade}s`
-export const streamingHubPath = (provider: string, market: string, kind: HubKind = 'movie') =>
-  `${prefix(kind)}/streaming/${slug(provider)}-${MARKET_SLUG[market] ?? market.toLowerCase()}`
+export const streamingHubPath = (provider: string, market: string, kind: HubKind = 'movie', lang?: string) =>
+  `${prefix(kind)}/streaming/${slug(provider)}-${MARKET_SLUG[market] ?? market.toLowerCase()}${lang ? `/${slug(languageName(lang))}` : ''}`
+
+const MARKET_BY_SLUG = Object.fromEntries(Object.entries(MARKET_SLUG).map(([m, s]) => [s, m]))
+
+/** The market of a streaming hub path: /streaming/netflix-india/tamil → IN; undefined for other hubs */
+export function hubMarket(path: string): string | undefined {
+  const m = path.match(/\/streaming\/[^/]*-([a-z]+)(?:\/|$)/)
+  return m ? MARKET_BY_SLUG[m[1]] : undefined
+}
 
 /** /movie/MOV-… or /tv/1396 */
 export const titleHref = (e: { id: string }) => (e.id.startsWith('TV-') ? `/tv/${e.id.slice(3)}` : `/movie/${e.id}`)
