@@ -35,7 +35,7 @@ const REPLACED_META = /\s*<meta (?:name|property)="(?:description|robots|og:titl
 export function renderPage(shell: string, p: PageInput): string {
   const defaultImage = shell.match(/<meta property="og:image" content="([^"]*)"/)?.[1]
   const image = p.image ?? defaultImage
-  const url = `${SITE}${p.path === '/' ? '' : p.path}` || SITE
+  const url = `${SITE}${p.path}`
   const t = esc(p.title)
   const d = esc(p.description)
   const head = [

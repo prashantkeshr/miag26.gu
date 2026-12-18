@@ -53,6 +53,10 @@ test('breadcrumbLd and siteLd', () => {
   const site = siteLd()
   assert.deepEqual(site.map((x) => x['@type']), ['Organization', 'WebSite'])
   assert.match(JSON.stringify(site), /contact@dhurta\.org/)
+  const web = site[1] as { url: string; alternateName: string[] }
+  assert.equal(web.url, 'https://movi.guru/')
+  assert.deepEqual(web.alternateName, ['MoviGuru', 'Movi Guru', 'movi.guru'])
+  assert.deepEqual((site[0] as { alternateName: string[] }).alternateName, web.alternateName)
 })
 
 test('a trailer is described only with its real upload date', () => {

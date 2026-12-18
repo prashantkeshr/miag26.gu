@@ -56,6 +56,12 @@ test('renderPage sets canonical, og:url and indexable robots for movi.guru', () 
   assert.equal(count(html, /name="description"/g), 1)
 })
 
+test('the home page canonical matches the sitemap address, with the slash', () => {
+  const html = page({ path: '/' })
+  assert.ok(html.includes('<link rel="canonical" href="https://movi.guru/" />'))
+  assert.ok(html.includes('<meta property="og:url" content="https://movi.guru/" />'))
+})
+
 test('filmBody of a bare film has one h1 and no empty values', () => {
   const html = filmBody(bare, { hubPaths: new Set(), related: [] })
   assert.equal(count(html, /<h1[\s>]/g), 1)

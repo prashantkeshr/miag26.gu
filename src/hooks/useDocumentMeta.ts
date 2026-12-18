@@ -73,7 +73,7 @@ export function useDocumentMeta({
         canonical.rel = 'canonical'
         document.head.appendChild(canonical)
       }
-      canonical.href = `${SITE_URL}${window.location.pathname === '/' ? '' : window.location.pathname.replace(/\/$/, '')}` || SITE_URL
+      canonical.href = window.location.pathname === '/' ? `${SITE_URL}/` : `${SITE_URL}${window.location.pathname.replace(/\/$/, '')}`
     }
     upsertMeta('meta[name="robots"]', 'name', 'robots', noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large')
 

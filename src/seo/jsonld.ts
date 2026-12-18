@@ -115,12 +115,15 @@ export function breadcrumbLd(items: { name: string; url: string }[]): Ld {
   }
 }
 
+/** Other ways people write the site's name, so Google can match them to MOVI.GURU */
+const SITE_NAMES = ['MoviGuru', 'Movi Guru', 'movi.guru']
+
 export function siteLd(): Ld[] {
   return [
     {
-      '@context': 'https://schema.org', '@type': 'Organization', name: 'MOVI.GURU', url: SITE, email: 'contact@dhurta.org',
+      '@context': 'https://schema.org', '@type': 'Organization', name: 'MOVI.GURU', alternateName: SITE_NAMES, url: `${SITE}/`, email: 'contact@dhurta.org',
       parentOrganization: { '@type': 'Organization', name: 'Dhurta.org', url: 'https://dhurta.org' },
     },
-    { '@context': 'https://schema.org', '@type': 'WebSite', name: 'MOVI.GURU', url: SITE, inLanguage: 'en' },
+    { '@context': 'https://schema.org', '@type': 'WebSite', name: 'MOVI.GURU', alternateName: SITE_NAMES, url: `${SITE}/`, inLanguage: 'en' },
   ]
 }
