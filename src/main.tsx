@@ -20,3 +20,9 @@ startApp((el) => {
     </StrictMode>
   )
 })
+
+// Keeps data and code on the device for fast repeat visits (public/sw.js); registered after load so it never
+// competes with the first view
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}) })
+}
