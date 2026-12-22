@@ -3,9 +3,9 @@
 #   1. Re-asks TMDB which services stream each site film (answers older than 25 days)
 #   2. Refreshes TV series: details and providers older than 25 days, plus the latest season of running shows
 #   3. Recompiles public/data (films: full compile, ~40 min, memory-heavy; then TV, a few minutes)
-#   4. Publishes public/data to the `data` branch
+#   4. Publishes public/data to the movi-data repo (live at https://data.movi.guru)
 #
-# The site's daily 03:00 IST deploy then picks the new data up. Nothing is published if a step fails.
+# The app uses the new data within minutes; the site's daily 03:00 IST deploy rewrites the pages from it. Nothing is published if a step fails.
 # A full run takes about an hour; a log is written to movi\logs\refresh-YYYY-MM-DD.log.
 #
 # Run by hand:      powershell -NoProfile -ExecutionPolicy Bypass -File scripts\refresh-streaming.ps1
@@ -29,9 +29,9 @@ Start-Transcript -Path $Log -Append | Out-Null
 $env:PYTHONIOENCODING = 'utf-8'
 # Data commits are made as the project owner
 $env:GIT_AUTHOR_NAME = 'Prashant Keshri'
-$env:GIT_AUTHOR_EMAIL = 'prashantkeshr@gmail.com'
+$env:GIT_AUTHOR_EMAIL = 'prashant.keshr@gmail.com'
 $env:GIT_COMMITTER_NAME = 'Prashant Keshri'
-$env:GIT_COMMITTER_EMAIL = 'prashantkeshr@gmail.com'
+$env:GIT_COMMITTER_EMAIL = 'prashant.keshr@gmail.com'
 
 function Invoke-Step([string]$Name, [scriptblock]$Command) {
     $started = Get-Date
@@ -73,7 +73,7 @@ try {
     if ($NoPublish) {
         Write-Host "`n-NoPublish: data compiled but not published."
     } else {
-        Invoke-Step 'Publish to the data branch' { node scripts/publish-data.mjs }
+        Invoke-Step 'Publish to movi-data' { node scripts/publish-data.mjs }
         Write-Host "`nPublished. The daily 03:00 IST deploy will put it live on https://movi.guru/"
     }
 } catch {

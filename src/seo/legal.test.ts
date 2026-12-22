@@ -11,7 +11,7 @@ test('eight governance pages, each dated and with real sections', () => {
   assert.deepEqual(LEGAL_PAGES.map((p) => p.path),
     ['/privacy', '/terms', '/about', '/sources', '/disclaimer', '/corrections', '/accessibility', '/contact'])
   for (const p of LEGAL_PAGES) {
-    assert.equal(p.updated, '2026-12-07', p.path)
+    assert.equal(p.updated, ['/terms', '/sources'].includes(p.path) ? '2026-12-22' : '2026-12-07', p.path)
     assert.ok(p.sections.length >= 2, p.path)
     assert.ok(p.description.length <= 155, p.path)
   }
@@ -40,4 +40,11 @@ test('no page uses piracy-flavoured wording', () => {
 
 test('unknown path returns undefined', () => {
   assert.equal(legalPage('/nope'), undefined)
+})
+
+test('the policies name the address the data files are really at', () => {
+  const text = JSON.stringify(LEGAL_PAGES)
+  assert.doesNotMatch(text, /under \/data/)
+  assert.match(JSON.stringify(legalPage('/terms')), /data\.movi\.guru/)
+  assert.match(JSON.stringify(legalPage('/sources')), /data\.movi\.guru/)
 })

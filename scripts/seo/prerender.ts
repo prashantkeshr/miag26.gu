@@ -13,9 +13,10 @@ import { titleHref } from '../../src/seo/paths.ts'
 import { Budget, dirSize } from './budget.ts'
 import { allPeople, loadSiteIndex, readers } from './data.ts'
 import {
-  appPageBody, collectionBody, filmBody, hubBody, legalBody, personBody, renderPage, seriesBody,
+  apiBody, appPageBody, collectionBody, filmBody, hubBody, legalBody, personBody, renderPage, seriesBody,
   type PageInput, type PersonCredit,
 } from './html.ts'
+import { API_INTRO, API_PATH, API_TITLE } from '../../src/seo/api.ts'
 import { writeSitemaps } from './sitemaps.ts'
 import { listedFirst } from './order.ts'
 import { llmsTxt, securityTxt } from './crawl.ts'
@@ -89,12 +90,12 @@ const APP_PAGES: [string, string, string, ((h: Hub) => boolean)?][] = [
   ['/tv', 'TV series', 'Browse 10,000 TV series by genre, decade, country and streaming service, with episode guides and ratings.', (h) => h.path.startsWith('/tv/')],
   ['/discover', 'Discover films', 'Filter 50,000 films by genre, decade, language, mood and rating.', (h) => /^\/(genre|language)\/[^/]+$/.test(h.path)],
   ['/collections', 'Film series', 'Trilogies, sagas and franchises, every part in release order.'],
-  ['/developers', 'Developer data', 'The static JSON files behind MOVI.GURU, free to use with attribution.'],
 ]
 for (const [path, h1, intro, pick] of APP_PAGES) {
   const m = pageMeta(h1, intro)
   write('pages', { path, ...m, jsonLd: [crumbs([h1, path])], handoff: 'app', body: appPageBody(h1, intro, pick ? hubLinksFor(pick) : []) })
 }
+write('pages', { path: API_PATH, ...pageMeta(API_TITLE, API_INTRO), type: 'article', jsonLd: [crumbs([API_TITLE, API_PATH])], handoff: 'page', body: apiBody() })
 for (const [path, h1, intro] of [['/watchlist', 'Your watchlist', 'Films and series you saved on this device.'], ['/search', 'Search', 'Search 50,000 films, 10,000 series and 20,000 people.']]) {
   write('pages', { path, ...pageMeta(h1, intro), jsonLd: [], handoff: 'app', noindex: true, body: appPageBody(h1, intro, []) }, false)
 }

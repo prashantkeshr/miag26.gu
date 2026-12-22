@@ -55,7 +55,7 @@ export function llmsTxt({ dataDate, hubs, counts, pages }: LlmsInput): string {
     '',
     '## Data',
     '',
-    link('Developer data', '/developers', 'the static JSON files behind the site, free to use with attribution'),
+    link('Film and TV data API', '/developers', 'how to fetch the JSON files behind the site: addresses, examples and rules; no key, non-commercial use with credit'),
     `- [Dataset manifest](${DATA_SITE}/manifest.json): counts and build date`,
     link('Sitemap index', '/sitemap.xml'),
     '',

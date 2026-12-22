@@ -300,7 +300,7 @@ def main():
     ap.add_argument('--top', type=int, default=10000)
     ap.add_argument('--min-votes', type=int, default=500)
     ap.add_argument('--steps', default='list,find,details,seasons')
-    ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--workers', type=int, default=24)
     ap.add_argument('--max-age', type=float, default=None, help='refetch details older than this many days')
     args = ap.parse_args()
     steps = set(args.steps.split(','))

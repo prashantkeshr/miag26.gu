@@ -8,6 +8,7 @@ import {
 } from '../../src/seo/facts.ts'
 import { browseHref, type Hub } from '../../src/seo/hubs.ts'
 import { genreHubPath, languageHubPath, titleHref } from '../../src/seo/paths.ts'
+import { API_CREDIT, API_EXAMPLES, API_GROUPS, API_INTRO, API_NOTES, API_RULES, API_TITLE, API_URL } from '../../src/seo/api.ts'
 import { LEGAL_PAGES, type LegalPage } from '../../src/seo/legal.ts'
 import { SITE } from '../../src/seo/jsonld.ts'
 
@@ -289,6 +290,19 @@ export function legalBody(page: LegalPage): string {
 /** Home, Top 250, Discover…: a heading, what the page is for, and links into the ranked lists */
 export function appPageBody(h1: string, intro: string, links: { href: string; label: string }[]): string {
   return frame(`<h1>${esc(h1)}</h1><p class="s-lead">${esc(intro)}</p>${section('Ranked lists', chips(links))}`)
+}
+
+/** The API guide, whole: people and crawlers can read it before (or without) the app */
+export function apiBody(): string {
+  const groups = API_GROUPS.map((g) => `<h3>${esc(g.title)}</h3><p>${esc(g.intro)}</p><dl class="s-api">${g.endpoints.map((e) =>
+    `<div><dt><a href="${API_URL}/${esc(e.example)}"><code>/${esc(e.path)}</code></a></dt><dd>${esc(e.desc)}${e.columns ? `<br><span class="s-note">Columns: ${esc(e.columns.join(', '))}.</span>` : ''}</dd></div>`).join('')}</dl>`).join('')
+  const pre = (code: string) => `<pre class="s-code"><code>${esc(code)}</code></pre>`
+  return frame(`<article><h1>${esc(API_TITLE)}</h1><p class="s-lead">${esc(API_INTRO)}</p><p>Every address starts with <code>${API_URL}</code>.</p>`
+    + section('Get started', API_EXAMPLES.map((e) => `<h3>${esc(e.label)}</h3>${pre(e.code)}`).join(''), 'start')
+    + section('Files', groups, 'files')
+    + section('Reading the data', `<dl class="s-dl">${API_NOTES.map((n) => `<div><dt>${esc(n.term)}</dt><dd>${esc(n.text)}</dd></div>`).join('')}</dl>`, 'reading')
+    + section('Rules of use', `<ul class="s-list">${API_RULES.map((r) => `<li>${esc(r)}</li>`).join('')}</ul><h3>Credit line</h3>${pre(API_CREDIT)}<p>${a('/sources', 'Sources and attribution')} has the terms each source sets.</p>`, 'rules')
+    + `</article>`, [{ name: 'Home', href: '/' }, { name: API_TITLE }])
 }
 
 /** A film series: every part in release order */

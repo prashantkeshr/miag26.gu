@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { renderPage, filmBody, seriesBody, personBody, hubBody, legalBody, type BodyContext } from './html.ts'
+import { apiBody, renderPage, filmBody, seriesBody, personBody, hubBody, legalBody, type BodyContext } from './html.ts'
+import { API_EXAMPLES, API_GROUPS, API_RULES, API_URL } from '../../src/seo/api.ts'
 import { bare, rrr, breakingBad, person, entry } from '../../src/seo/fixtures.ts'
 import { filmSections } from '../../src/seo/facts.ts'
 import { LEGAL_PAGES } from '../../src/seo/legal.ts'
@@ -114,4 +115,13 @@ test('renderPage keeps $ patterns in titles and JSON-LD literally', () => {
   assert.ok(html.includes("<title>Who the #$&amp;% Is Jackson Pollock? $' $` $$</title>"))
   assert.deepEqual(JSON.parse(ldOf(html)), [{ name: title }])
   assert.equal(count(html, /<\/head>/g), 1)
+})
+
+test('the API guide is complete without JavaScript', () => {
+  const html = apiBody()
+  assert.match(html, /<h1>Film and TV data API<\/h1>/)
+  for (const e of API_GROUPS.flatMap((g) => g.endpoints)) assert.ok(html.includes(`href="${API_URL}/${e.example}"`), e.example)
+  assert.equal(html.match(/<pre/g)?.length, API_EXAMPLES.length + 1, 'every example, and the credit line')
+  assert.ok(html.includes('=&gt;') && !html.includes('(f) => f.id'), 'code is escaped')
+  for (const r of API_RULES) assert.ok(html.includes(r.slice(0, 40).replace(/'/g, '&#39;')) || html.includes(r.slice(0, 40)), r)
 })

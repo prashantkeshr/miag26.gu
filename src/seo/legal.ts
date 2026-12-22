@@ -39,7 +39,7 @@ export const LEGAL_PAGES: LegalPage[] = [
     ],
   },
   {
-    path: '/terms', title: 'Terms of use', updated: UPDATED,
+    path: '/terms', title: 'Terms of use', updated: '2026-12-22',
     description: 'The terms for using MOVI.GURU: a free, non-commercial film information service run by Dhurta.org under Indian law.',
     sections: [
       { heading: 'The service', paragraphs: [
@@ -49,7 +49,7 @@ export const LEGAL_PAGES: LegalPage[] = [
         'Ratings, credits, release details, box office figures and where-to-watch information come from third-party sources (see Sources). We work to keep them right, but we give no warranty that they are complete, accurate or current. Check with the streaming service before you subscribe or rent.',
       ] },
       { heading: 'Acceptable use', paragraphs: [
-        'Use the site for personal, non-commercial purposes. Do not overload it, attack it, or scrape it in a way that harms other visitors. The JSON files under /data are published for developers; their use is subject to the licences listed on the Sources page.',
+        'Use the site for personal, non-commercial purposes. Do not overload it, attack it, or scrape it in a way that harms other visitors. The JSON files at data.movi.guru are published for developers, for non-commercial use with credit. The API page explains how to use them, and the licences on the Sources page apply.',
       ] },
       { heading: 'Content and trademarks', paragraphs: [
         'Film titles, posters, images and logos belong to their owners and are shown to identify the work. MOVI.GURU does not host or stream any film or series.',
@@ -85,7 +85,7 @@ export const LEGAL_PAGES: LegalPage[] = [
     ],
   },
   {
-    path: '/sources', title: 'Sources and attribution', updated: UPDATED,
+    path: '/sources', title: 'Sources and attribution', updated: '2026-12-22',
     description: 'Where MOVI.GURU\'s data comes from: IMDb datasets, TMDB, JustWatch via TMDB and Wikidata, and the terms each one sets.',
     sections: [
       { heading: 'IMDb', paragraphs: [
@@ -97,7 +97,7 @@ export const LEGAL_PAGES: LegalPage[] = [
       { heading: 'JustWatch', paragraphs: ['Where-to-watch information is provided by JustWatch through the TMDB API.'] },
       { heading: 'Wikidata', paragraphs: ['Countries and original languages come in part from Wikidata, available under CC0.'] },
       { heading: 'Using our data', paragraphs: [
-        'The JSON files under /data inherit these sources\' terms: non-commercial use only. Commercial use needs your own agreements with IMDb and TMDB.',
+        'The JSON files at data.movi.guru inherit these sources\' terms: non-commercial use only. Commercial use needs your own agreements with IMDb and TMDB.',
       ] },
     ],
   },

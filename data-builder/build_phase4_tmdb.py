@@ -58,7 +58,7 @@ def trim(results: dict) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--limit', type=int, default=None)
-    ap.add_argument('--workers', type=int, default=8)
+    ap.add_argument('--workers', type=int, default=24)
     ap.add_argument('--max-age', type=float, default=None, help='refetch cached answers older than this many days')
     args = ap.parse_args()
 

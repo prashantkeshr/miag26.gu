@@ -16,7 +16,7 @@ const LINKS = [
   { label: 'Top 250', href: '/top' },
   { label: 'Browse all films', href: '/discover' },
   { label: 'Watchlist', href: '/watchlist' },
-  { label: 'Developer data', href: '/developers' },
+  { label: 'API', href: '/developers' },
 ]
 
 export function Footer() {

@@ -1,289 +1,193 @@
-import { useState } from 'react'
-import { Code, Database, FileJson, Globe, Zap, ChevronRight, Copy, Check } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { Check, Copy } from 'lucide-react'
 import { useDocumentMeta } from '@/hooks/useDocumentMeta'
+import { useReleaseStatic } from '@/hooks/useReleaseStatic'
 import { DATA_BASE } from '@/services/dataLoader'
+import {
+  API_CREDIT, API_EXAMPLES, API_GROUPS, API_INTRO, API_NOTES, API_PATH, API_RULES, API_TITLE, API_URL,
+  findRecord, pickRecord,
+} from '@/seo/api'
+import { pageMeta } from '@/seo/meta'
+import { breadcrumbLd } from '@/seo/jsonld'
 
-const ENDPOINTS = [
-  { method: 'GET', path: `${DATA_BASE}/manifest.json`, desc: 'Dataset counts and build date' },
-  { method: 'GET', path: `${DATA_BASE}/content/003056.json`, desc: 'Films by shard: the first six digits of a MOV- id (MOV-00305635 is in 003056)' },
-  { method: 'GET', path: `${DATA_BASE}/people/138.json`, desc: 'People by shard: the last three digits of their id (nm0000138 is in 138)' },
-  { method: 'GET', path: `${DATA_BASE}/collections/index.json`, desc: 'Film series, parts in release order' },
-  { method: 'GET', path: `${DATA_BASE}/v1/providers/index.json`, desc: 'Streaming providers' },
-  { method: 'GET', path: `${DATA_BASE}/v1/markets/index.json`, desc: 'Supported countries' },
-  { method: 'GET', path: `${DATA_BASE}/search/core.json`, desc: 'Search index, 8,000 most-voted films. Rows are [id number, title, year, poster, genre bitmask, rating, votes, language, countries]' },
-  { method: 'GET', path: `${DATA_BASE}/search/rest.json`, desc: 'Search index, the other 42,000 films (same row format)' },
-  { method: 'GET', path: `${DATA_BASE}/search/aka.json`, desc: 'Original titles that differ from the English one. Rows are [id number, original title]' },
-  { method: 'GET', path: `${DATA_BASE}/search/people.json`, desc: 'The 20,000 most-credited people. Rows are [id, name, photo, films, best-known film]' },
-  { method: 'GET', path: `${DATA_BASE}/search/streaming-IN.json`, desc: 'Provider → film id numbers streaming in a country (IN, US, GB, JP, KR, AU)' },
-  { method: 'GET', path: `${DATA_BASE}/people-bio/138.json`, desc: 'Biographies and dates, same shards as people' },
-  { method: 'GET', path: `${DATA_BASE}/search/tv.json`, desc: 'The 10,000 most-voted TV series. Rows are [TMDB id, title, first year, poster, genre bitmask, rating, votes, language, countries, last year, seasons, limited (1/0), original title]' },
-  { method: 'GET', path: `${DATA_BASE}/tv/399.json`, desc: 'TV series by shard: the last three digits of the TMDB id (TV-1399 is in 399). Cast, crew, seasons, trailers, where to watch' },
-  { method: 'GET', path: `${DATA_BASE}/tv-seasons/1399.json`, desc: 'Every season and episode of one series. Episodes are [number, name, air date, runtime, rating, votes, still, overview]' },
-  { method: 'GET', path: `${DATA_BASE}/search/tv-streaming-IN.json`, desc: 'Provider → series TMDB ids streaming in a country' },
-  { method: 'GET', path: `${DATA_BASE}/people-tv/138.json`, desc: 'Series credits per person, same shards as people. Credits are [TMDB series id, role, character or job, episodes]' },
+const SECTIONS = [
+  { id: 'try', label: 'Try it' },
+  { id: 'start', label: 'Get started' },
+  { id: 'files', label: 'Files' },
+  { id: 'reading', label: 'Reading the data' },
+  { id: 'rules', label: 'Rules of use' },
 ]
+const SAMPLES = [
+  { id: 'MOV-00305635', label: 'Inception' },
+  { id: 'TV-1399', label: 'Game of Thrones' },
+  { id: 'nm0000138', label: 'Leonardo DiCaprio' },
+]
+const META = pageMeta(API_TITLE, API_INTRO)
+const LD = breadcrumbLd([{ name: 'Home', url: '/' }, { name: API_TITLE, url: API_PATH }])
 
-const QUICK_START = `// A film lives in the shard named by the first six digits of its id
-const id = 'MOV-00305635'
-const shard = await fetch(\`/data/content/\${id.split('-')[1].slice(0, 6)}.json\`).then((r) => r.json())
-const film = shard.find((f) => f.id === id)
-console.log(film.title, film.availability?.IN)
+const chip = 'rounded-full border border-[var(--line)] px-3.5 py-1.5 text-[14px] font-semibold transition-colors hover:border-[var(--tungsten)] aria-pressed:border-[var(--tungsten)] aria-pressed:text-[var(--tungsten)]'
+const h2 = 'font-display text-[clamp(1.6rem,3vw,2.1rem)] font-extrabold leading-none'
 
-// A person lives in the shard named by the last three digits of their id
-const people = await fetch('/data/people/138.json').then((r) => r.json())
-console.log(people['nm0000138'].credits.length)`
-
-const SAMPLE_CONTENT = `{
-  "id": "MOV-00305635",
-  "title": "Inception",
-  "year": 2010,
-  "runtime": 148,
-  "genres": ["Action", "Adventure", "Sci-Fi"],
-  "rating": 8.8,
-  "cast": [
-    { "personId": "nm0000138", "name": "Leonardo DiCaprio",
-      "character": "Dom Cobb", "profilePath": "/wo2hJpn04vbtmh0B9utCFdsQhxM.jpg" }
-  ],
-  "crew": [{ "personId": "nm0634240", "name": "Christopher Nolan", "role": "director" }],
-  "collection": null,
-  "availability": {
-    "IN": [{ "p": "JioHotstar", "t": "subscription", "u": "https://…" }]
+function Code({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setState('copied')
+    } catch {
+      setState('failed')
+    }
+    setTimeout(() => setState('idle'), 2000)
   }
-}`
-
-const SAMPLE_PERSON = `{
-  "nm0000138": {
-    "id": "nm0000138",
-    "name": "Leonardo DiCaprio",
-    "photo": "/wo2hJpn04vbtmh0B9utCFdsQhxM.jpg",
-    "born": 1974,
-    "professions": ["actor", "producer"],
-    "credits": [["MOV-00305635", "actor", "Dom Cobb"]]
-  }
-}`
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
   return (
-    <button
-      onClick={() => {
-        navigator.clipboard.writeText(text).catch(() => {})
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
-      }}
-      className="p-1.5 rounded text-[var(--text-muted)] hover:text-[var(--text-secondary)]
-        hover:bg-[var(--bg-surface)] transition-colors"
-      title="Copy"
-    >
-      {copied ? <Check size={13} className="text-[var(--green)]" /> : <Copy size={13} />}
-    </button>
+    <div className="relative rounded-lg border border-[var(--line-lo)] bg-[var(--screen)]">
+      <button type="button" onClick={copy} aria-label={`Copy ${label}`}
+        className="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-md bg-[var(--seat)] px-2.5 py-1.5 text-[13px] font-semibold hover:text-[var(--tungsten)]">
+        {state === 'copied' ? <Check size={14} /> : <Copy size={14} />}
+        <span aria-live="polite">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Select the text to copy' : 'Copy'}</span>
+      </button>
+      <pre tabIndex={0} className="max-h-[30rem] overflow-auto p-4 pt-12 font-mono text-[13px] leading-relaxed">{text}</pre>
+    </div>
   )
 }
 
-export function DevelopersPage() {
-  const [activeEndpoint, setActiveEndpoint] = useState(ENDPOINTS[1])
-  const [response, setResponse] = useState('')
-  const [loading, setLoading] = useState(false)
+type Lookup = { state: 'idle' | 'loading' } | { state: 'error'; message: string } | { state: 'done'; file: string; json: string }
 
-  useDocumentMeta({
-    title: 'Developer API',
-    description:
-      'The static JSON files behind MOVI.GURU: films, people, film series and where to watch.',
-  })
+/** Paste an address or id, see the file it is in and the record itself */
+function TryIt() {
+  const [input, setInput] = useState('')
+  const [result, setResult] = useState<Lookup>({ state: 'idle' })
 
-  const tryEndpoint = async (path: string) => {
-    setLoading(true)
-    setResponse('')
-    const url = path
-    try {
-      const res = await fetch(url)
-      const data = await res.json() as unknown
-      setResponse(JSON.stringify(data, null, 2))
-    } catch (e) {
-      setResponse(`// Error fetching ${url}\n// ${e}`)
+  const look = async (value: string) => {
+    const record = findRecord(value)
+    if (!record) {
+      setResult({ state: 'error', message: 'That is not a film, series or person id. Open a title on this site and paste its address here.' })
+      return
     }
-    setLoading(false)
+    setResult({ state: 'loading' })
+    try {
+      const res = await fetch(`${DATA_BASE}/${record.file}`)
+      if (!res.ok && res.status !== 404) throw new Error(String(res.status))
+      const found = res.ok ? pickRecord(record, await res.json()) : undefined
+      setResult(found
+        ? { state: 'done', file: record.file, json: JSON.stringify(found, null, 2) }
+        : { state: 'error', message: `${record.id} is not in the data. Check the number.` })
+    } catch {
+      setResult({ state: 'error', message: 'The file did not load. Check your connection and try again.' })
+    }
   }
 
   return (
-    <main className="pt-20 pb-16 min-h-screen">
-      <div className="shell">
-        {/* Header */}
-        <div className="py-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full mb-4
-            bg-[var(--accent-glow)] border border-[var(--accent)]/30
-            text-[var(--accent)] text-xs font-semibold">
-            <Code size={12} /> Developer Platform
-          </div>
-          <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">
-            Static Data API
-          </h1>
-          <p className="text-[var(--text-secondary)] text-lg leading-relaxed">
-            Every content record, person profile, provider directory and availability pack
-            is a publicly accessible static JSON resource. No API key. No rate limits.
-          </p>
-        </div>
+    <div className="mt-5">
+      <form onSubmit={(e: FormEvent) => { e.preventDefault(); void look(input) }} className="flex flex-wrap gap-2">
+        <label htmlFor="api-id" className="w-full text-[15.5px]">Paste the address of any film, series or person page, or its id</label>
+        <input id="api-id" value={input} onChange={(e) => setInput(e.target.value)} placeholder="movi.guru/movie/MOV-00305635"
+          autoComplete="off" spellCheck={false}
+          className="min-w-0 flex-1 basis-64 rounded-lg border border-[var(--line)] bg-[var(--screen)] px-4 py-2.5 text-[15px] placeholder:text-[var(--dust)]" />
+        <button type="submit" disabled={result.state === 'loading'}
+          className="rounded-lg bg-[var(--tungsten)] px-5 py-2.5 text-[15px] font-bold text-[var(--tungsten-ink)] hover:bg-[var(--tungsten-hi)] disabled:opacity-60">
+          Show the data
+        </button>
+      </form>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {SAMPLES.map((s) => (
+          <button key={s.id} type="button" className={chip} onClick={() => { setInput(s.id); void look(s.id) }}>{s.label}</button>
+        ))}
+      </div>
+      <div aria-live="polite" className="mt-4">
+        {result.state === 'loading' && <p className="text-[var(--dust)]">Loading…</p>}
+        {result.state === 'error' && <p>{result.message}</p>}
+        {result.state === 'done' && (
+          <>
+            <p className="mb-3 text-[15px] [overflow-wrap:anywhere]">
+              It is in <a href={`${API_URL}/${result.file}`} target="_blank" rel="noopener" className="font-mono text-[var(--tungsten)] underline underline-offset-4">{`${API_URL}/${result.file}`}</a>
+            </p>
+            <Code text={result.json} label="the record" />
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
-        {/* Feature grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
-          {[
-            { icon: <Zap size={18} />, title: 'Zero Config', desc: 'No API keys, no auth, no setup required' },
-            { icon: <Database size={18} />, title: 'Structured Data', desc: 'Versioned JSON with consistent schemas' },
-            { icon: <Globe size={18} />, title: 'Global Markets', desc: 'Availability packs per country/territory' },
-            { icon: <FileJson size={18} />, title: 'Open Schema', desc: 'Documented JSON schemas for every entity' },
-          ].map((f) => (
-            <div key={f.title} className="p-5 rounded-[var(--radius-xl)]
-              bg-[var(--bg-surface)] border border-[var(--border)]">
-              <div className="w-9 h-9 rounded-[var(--radius)] bg-[var(--accent-glow)]
-                border border-[var(--accent)]/20 flex items-center justify-center
-                text-[var(--accent)] mb-3">
-                {f.icon}
-              </div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-1">{f.title}</h3>
-              <p className="text-xs text-[var(--text-muted)]">{f.desc}</p>
+const Section = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
+  <section id={id} className="mt-14 scroll-mt-24"><h2 className={h2}>{title}</h2>{children}</section>
+)
+
+/** The API guide. Its text lives in src/seo/api.ts, shared with the prerendered page. */
+export function DevelopersPage() {
+  const [lang, setLang] = useState(0)
+  useDocumentMeta({ ...META, jsonLd: LD })
+  useReleaseStatic(true)
+
+  return (
+    <main className="shell pt-28 pb-16 page-enter">
+      <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_13rem]">
+        <article className="min-w-0 max-w-[80ch]">
+          <h1 className="font-display text-[clamp(2.2rem,5vw,3.4rem)] font-extrabold leading-[0.95] tracking-tight">{API_TITLE}</h1>
+          <p className="mt-4 max-w-[62ch] text-[17px] leading-relaxed">{API_INTRO}</p>
+          <p className="mt-3 text-[15.5px]">Every address starts with <code className="font-mono text-[var(--tungsten)]">{API_URL}</code></p>
+
+          <Section id="try" title="Try it"><TryIt /></Section>
+
+          <Section id="start" title="Get started">
+            <div role="group" aria-label="Language" className="my-5 flex flex-wrap gap-2">
+              {API_EXAMPLES.map((e, i) => (
+                <button key={e.label} type="button" aria-pressed={i === lang} onClick={() => setLang(i)} className={chip}>{e.label}</button>
+              ))}
             </div>
-          ))}
-        </div>
+            <Code key={lang} text={API_EXAMPLES[lang].code} label={`the ${API_EXAMPLES[lang].label} example`} />
+          </Section>
 
-        {/* Quick start */}
-        <section className="mb-12">
-          <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-4">Quick Start</h2>
-          <div className="bg-[var(--bg-card)] border border-[var(--border)]
-            rounded-[var(--radius-xl)] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[var(--border)] flex items-center justify-between">
-              <span className="text-xs font-mono text-[var(--text-muted)]">JavaScript</span>
-              <CopyButton text={QUICK_START} />
-            </div>
-            <pre className="p-4 text-xs font-mono text-[var(--accent)] overflow-x-auto leading-relaxed">
-{QUICK_START}
-            </pre>
-          </div>
-        </section>
-
-        {/* API Playground */}
-        <section className="mb-12">
-          <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-4">API Playground</h2>
-          <div className="grid lg:grid-cols-2 gap-4">
-            {/* Endpoints */}
-            <div className="bg-[var(--bg-surface)] border border-[var(--border)]
-              rounded-[var(--radius-xl)] overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--border)]">
-                <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide">
-                  Endpoints
-                </p>
-              </div>
-              <div className="p-2">
-                {ENDPOINTS.map((ep) => (
-                  <button
-                    key={ep.path}
-                    onClick={() => { setActiveEndpoint(ep); tryEndpoint(ep.path) }}
-                    className={`w-full text-left p-3 rounded-[var(--radius)] mb-1 transition-colors
-                      ${activeEndpoint.path === ep.path
-                        ? 'bg-[var(--accent-glow)] border border-[var(--accent)]/30'
-                        : 'hover:bg-[var(--bg-card)]'
-                      }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded
-                        bg-[var(--green)]/15 text-[var(--green)] flex-shrink-0 mt-0.5">
-                        {ep.method}
-                      </span>
-                      <div>
-                        <p className="text-xs font-mono text-[var(--text-primary)] leading-tight">
-                          {ep.path}
-                        </p>
-                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{ep.desc}</p>
-                      </div>
+          <Section id="files" title="Files">
+            {API_GROUPS.map((g) => (
+              <div key={g.title} className="mt-8">
+                <h3 className="text-[19px] font-bold">{g.title}</h3>
+                <p className="mt-2 text-[15.5px] leading-relaxed">{g.intro}</p>
+                <dl className="mt-3 divide-y divide-[var(--line-lo)]">
+                  {g.endpoints.map((e) => (
+                    <div key={e.path} className="py-4">
+                      <dt>
+                        <a href={`${API_URL}/${e.example}`} target="_blank" rel="noopener"
+                          className="font-mono text-[14px] text-[var(--tungsten)] underline-offset-4 [overflow-wrap:anywhere] hover:underline">/{e.path}</a>
+                      </dt>
+                      <dd className="mt-1.5 text-[15px] leading-relaxed">
+                        {e.desc}
+                        {e.columns && <span className="mt-1 block text-[14px] text-[var(--dust)]">Columns: {e.columns.join(', ')}.</span>}
+                      </dd>
                     </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Response */}
-            <div className="bg-[var(--bg-card)] border border-[var(--border)]
-              rounded-[var(--radius-xl)] overflow-hidden flex flex-col">
-              <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between">
-                <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wide">
-                  Response
-                </p>
-                <div className="flex items-center gap-2">
-                  {response && <CopyButton text={response} />}
-                  <button
-                    onClick={() => tryEndpoint(activeEndpoint.path)}
-                    disabled={loading}
-                    className="text-xs px-2.5 py-1 rounded bg-[var(--accent)] text-[#080c14]
-                      font-semibold hover:bg-[var(--accent-dim)] transition-colors
-                      disabled:opacity-50"
-                  >
-                    {loading ? 'Fetching...' : 'Try it →'}
-                  </button>
-                </div>
-              </div>
-              <div className="flex-1 p-4 overflow-auto max-h-80">
-                {!response && !loading && (
-                  <div className="flex flex-col items-center justify-center h-full text-center py-8">
-                    <ChevronRight size={24} className="text-[var(--text-muted)] mb-2" />
-                    <p className="text-sm text-[var(--text-muted)]">Select an endpoint and click "Try it"</p>
-                  </div>
-                )}
-                {loading && (
-                  <div className="flex items-center justify-center h-full">
-                    <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent
-                      rounded-full animate-spin" />
-                  </div>
-                )}
-                {response && (
-                  <pre className="text-[11px] font-mono text-[var(--accent)] whitespace-pre-wrap
-                    leading-relaxed break-all">
-                    {response.slice(0, 2000)}{response.length > 2000 ? '\n// ... truncated' : ''}
-                  </pre>
-                )}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Schema examples */}
-        <section className="mb-12">
-          <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-4">Schema Examples</h2>
-          <div className="grid lg:grid-cols-2 gap-4">
-            {[
-              { title: 'Content Object', code: SAMPLE_CONTENT },
-              { title: 'Person record', code: SAMPLE_PERSON },
-            ].map(({ title, code }) => (
-              <div key={title} className="bg-[var(--bg-card)] border border-[var(--border)]
-                rounded-[var(--radius-xl)] overflow-hidden">
-                <div className="px-4 py-2.5 border-b border-[var(--border)] flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text-secondary)]">{title}</span>
-                  <CopyButton text={code} />
-                </div>
-                <pre className="p-4 text-xs font-mono text-[var(--accent)] overflow-x-auto leading-relaxed">
-                  {code}
-                </pre>
+                  ))}
+                </dl>
               </div>
             ))}
-          </div>
-        </section>
+          </Section>
 
-        {/* Disclaimer */}
-        <div className="p-5 rounded-[var(--radius-xl)] bg-[var(--bg-surface)] border border-[var(--border)]">
-          <p className="text-sm font-semibold text-[var(--text-primary)] mb-2">API Limitations</p>
-          <ul className="space-y-1">
-            {[
-              'This is a static file API — no dynamic queries, no server-side processing',
-              'No API keys or authentication',
-              'No server-side rate limiting — please be courteous with request frequency',
-              'Where-to-watch offers come from JustWatch and are refreshed when the dataset is rebuilt, not in real time',
-              'Always verify final availability on the provider before subscribing',
-            ].map((item) => (
-              <li key={item} className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
-                <span className="mt-1 text-[var(--accent)] flex-shrink-0">·</span>
-                {item}
-              </li>
-            ))}
+          <Section id="reading" title="Reading the data">
+            <dl className="mt-3 divide-y divide-[var(--line-lo)]">
+              {API_NOTES.map((n) => (
+                <div key={n.term} className="grid gap-1 py-4 sm:grid-cols-[11rem_1fr] sm:gap-4">
+                  <dt className="text-[15px] font-bold">{n.term}</dt>
+                  <dd className="text-[15px] leading-relaxed [overflow-wrap:anywhere]">{n.text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Section>
+
+          <Section id="rules" title="Rules of use">
+            <ul className="mt-5 list-disc space-y-2.5 pl-5 text-[15.5px] leading-relaxed marker:text-[var(--tungsten)]">
+              {API_RULES.map((r) => <li key={r}>{r}</li>)}
+            </ul>
+            <h3 className="mb-3 mt-8 text-[19px] font-bold">Credit line</h3>
+            <div className="[&_pre]:whitespace-pre-wrap"><Code text={API_CREDIT} label="the credit line" /></div>
+            <p className="mt-4 text-[15px]"><Link to="/sources" className="text-[var(--tungsten)] underline underline-offset-4">Sources and attribution</Link> has the terms each source sets.</p>
+          </Section>
+        </article>
+        <nav aria-label="On this page" className="hidden lg:block lg:pt-3">
+          <ul className="sticky top-28 space-y-2">
+            {SECTIONS.map((s) => <li key={s.id}><a href={`#${s.id}`} className="text-[14px] font-semibold hover:text-[var(--tungsten)]">{s.label}</a></li>)}
           </ul>
-        </div>
+        </nav>
       </div>
     </main>
   )

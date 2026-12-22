@@ -37,3 +37,8 @@
 .s-foot{max-width:1400px;margin:0 auto;padding:32px 48px 56px;border-top:1px solid var(--line-lo,#1F1B24);font-size:13.5px;color:var(--dust,#958D9C)}
 @media (max-width:767px){.s-foot{padding-inline:16px}}
 .s-foot nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:12px}
+.s-code{max-width:80ch;margin:0 0 16px;padding:16px;overflow-x:auto;background:var(--screen,#17141B);border:1px solid var(--line-lo,#1F1B24);border-radius:8px;font:13px/1.6 ui-monospace,Consolas,monospace}
+.s-api{max-width:80ch;margin:12px 0 28px}
+.s-api div{padding:12px 0;border-bottom:1px solid var(--line-lo,#1F1B24)}
+.s-api code{overflow-wrap:anywhere}
+.s-api dd{margin:4px 0 0}
