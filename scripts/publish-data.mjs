@@ -7,8 +7,9 @@
 //
 // One push of the whole tree can time out on a slow link, so the upload goes in chunks of about
 // CHUNK_BYTES: each chunk is a commit adding more files on top of the last, pushed in turn. The chain
-// starts with no parent, so the repo holds only the current data. Pages republishes after the last push;
-// the site itself needs no rebuild.
+// starts with no parent, so the repo holds only the current data. The parts go to a side branch, and the
+// live branch moves once, when everything is there: Pages publishes whatever the live branch holds, so
+// a half-uploaded one would take most films offline for some minutes.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,6 +19,7 @@ const ROOT = resolve(import.meta.dirname, '..')
 const DATA = join(ROOT, 'public', 'data')
 const REMOTE = 'https://github.com/prashantkeshr/movi-data.git'
 const BRANCH = 'main'
+const UPLOAD_BRANCH = 'upload'
 const DOMAIN = 'data.movi.guru'
 const CHUNK_BYTES = 60_000_000
 const dryRun = process.argv.includes('--dry-run')
@@ -36,7 +38,7 @@ function files(dir) {
   })
 }
 
-/** Small top-level files first (the site works as soon as they land), then the rest in about CHUNK_BYTES each */
+/** Small top-level files first, then the rest in about CHUNK_BYTES each */
 function chunks(all) {
   const first = all.filter((f) => !f.includes('/') || f.startsWith('search/') || f.startsWith('collections/'))
   const rest = all.filter((f) => !first.includes(f)).sort()
@@ -76,7 +78,11 @@ try {
     parent = commit
     console.log(`  ${i + 1}/${parts.length}: ${part.length.toLocaleString()} files, commit ${commit.slice(0, 8)}`)
     if (dryRun) continue
-    execFileSync('git', ['push', '--force', REMOTE, `${commit}:refs/heads/${BRANCH}`], { cwd: ROOT, stdio: 'inherit' })
+    execFileSync('git', ['push', '--force', REMOTE, `${commit}:refs/heads/${UPLOAD_BRANCH}`], { cwd: ROOT, stdio: 'inherit' })
+  }
+  if (!dryRun) {
+    // Everything is uploaded: move the live branch to it and drop the side branch, in one step
+    execFileSync('git', ['push', '--force', '--atomic', REMOTE, `${parent}:refs/heads/${BRANCH}`, `:refs/heads/${UPLOAD_BRANCH}`], { cwd: ROOT, stdio: 'inherit' })
   }
   git(['update-ref', 'refs/heads/movi-data', parent])
   console.log(dryRun ? 'Dry run: not pushed.' : `Done. Pages serves it at https://${DOMAIN}/ in a few minutes.`)
